@@ -1,0 +1,1107 @@
+//! berth without a screen: keys are pressed, the mouse is clicked, and pictures are taken.
+//!
+//! `cargo test` checks what happens. `cargo test pictures -- --ignored` also writes what it looks
+//! like to `design/now/`, which needs a graphics card or a driver that does without
+//! (Debian and Ubuntu: mesa-vulkan-drivers).
+
+use std::sync::Arc;
+
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, HeadlessAppContext, PlatformInput, ScrollDelta,
+    ScrollEvent, Window, point, px, size, test::TestWindowExt as _,
+};
+
+use crate::{
+    act::{Phase, Step, What},
+    app::{self, Berth, Graph, Link, Page, Pane, Tab, Wire},
+    demo,
+    doing::Of,
+    finder::Go,
+    machine::News,
+    own,
+    podman::{Said, State},
+    prefs::{Files, Mode},
+    pull::{Far, Fetched, Word},
+    settings::Section,
+    stores::Kind,
+    theme,
+};
+
+struct Desk {
+    cx: HeadlessAppContext,
+    window: AnyWindowHandle,
+    berth: Entity<Berth>,
+}
+
+impl Desk {
+    fn empty(w: f32, h: f32) -> Desk {
+        let letters = Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts("Archivo"));
+        let mut cx = HeadlessAppContext::with_platform(letters, Arc::new(theme::Assets), || {
+            gpui_kit::platform::current_headless_renderer().or(Ok(None))
+        });
+        cx.update(|cx| {
+            theme::init(cx);
+            theme::apply(cx, &Default::default(), false);
+            app::keys(cx);
+        });
+        let mut berth = None;
+        let window = cx
+            .open_window(size(px(w), px(h)), |window, cx| {
+                let view = cx.new(|cx| Berth::new(Files::none(), true, window, cx));
+                window.focus(&view.read(cx).focus.clone(), cx);
+                berth = Some(view.clone());
+                cx.new(|cx| gpui_kit::component::Root::new(view, window, cx))
+            })
+            .unwrap();
+        Desk { cx, window: window.into(), berth: berth.unwrap() }
+    }
+
+    fn new() -> Desk {
+        let mut d = Self::empty(1440., 900.);
+        d.with(|b, _, cx| b.demo(45, cx));
+        d
+    }
+
+    fn with<R>(&mut self, f: impl FnOnce(&mut Berth, &mut Window, &mut gpui_kit::Context<Berth>) -> R) -> R {
+        let berth = self.berth.clone();
+        let r = self.cx.update_window(self.window, |_, window, cx| berth.update(cx, |b, cx| f(b, window, cx))).unwrap();
+        self.cx.run_until_parked();
+        r
+    }
+
+    fn act(&mut self, f: impl FnOnce(&mut Window, &mut App)) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.render_frame(cx);
+                f(window, cx);
+                window.render_frame(cx);
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    fn press(&mut self, keys: &str) {
+        for k in keys.split_whitespace() {
+            self.act(|w, cx| w.press(k, cx));
+        }
+    }
+
+    fn click(&mut self, id: &'static str) {
+        self.act(|w, cx| w.click(id, cx));
+    }
+
+    fn project(&mut self) -> String {
+        self.with(|b, _, _| b.site().project.clone().unwrap_or_default())
+    }
+
+    fn shot(&mut self, name: &str) {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/design/now");
+        std::fs::create_dir_all(dir).unwrap();
+        // What moves comes to rest first: it goes by the clock on the wall.
+        self.act(|_, _| {});
+        std::thread::sleep(std::time::Duration::from_millis(260));
+        self.act(|_, _| {});
+        let picture = self.cx.capture_screenshot(self.window).unwrap();
+        picture.save(format!("{dir}/{name}.png")).unwrap();
+    }
+}
+
+#[test]
+fn keys_move_through_projects_and_containers() {
+    let mut d = Desk::new();
+    assert_eq!(d.project(), "bakery");
+    d.press("j");
+    assert_eq!(d.project(), "printer");
+    d.press("j j j");
+    assert_eq!(d.project(), "observatory", "the end is the end");
+    d.press("g g");
+    assert_eq!(d.project(), "bakery");
+    d.press("l j j");
+    assert_eq!(d.with(|b, _, _| (b.pane, b.row())), (Pane::Boxes, Some(2)));
+    d.press("shift-g");
+    assert_eq!(d.with(|b, _, _| b.row()), Some(4));
+    d.press("h k");
+    assert_eq!(d.with(|b, _, _| b.pane), Pane::Projects);
+    d.press("m");
+    assert_eq!(d.project(), "library", "the next computer");
+    d.press("m");
+    assert_eq!(d.project(), "bakery", "each computer keeps its place");
+}
+
+#[test]
+fn logs_are_of_one_container_or_all_and_can_be_searched() {
+    let mut d = Desk::new();
+    let all = d.with(|b, _, _| b.shown.len());
+    assert_eq!(all, 30);
+    d.press("l j j enter");
+    assert_eq!(d.with(|b, _, _| (b.only, b.shown.len())), (Some(2), 15));
+    d.press("escape");
+    assert_eq!(d.with(|b, _, _| (b.only, b.shown.len())), (None, 30));
+    d.press("/");
+    d.act(|w, cx| w.input("Order 11", cx));
+    assert_eq!(d.with(|b, _, _| b.shown.len()), 6);
+    assert_eq!(d.project(), "bakery", "letters that are written are not keys");
+    d.press("escape");
+    assert_eq!(d.with(|b, _, _| b.shown.len()), 30);
+    d.press("j");
+    assert_eq!(d.with(|b, _, _| b.row()), Some(3), "and are keys again afterwards");
+}
+
+#[test]
+fn lines_of_an_older_reading_are_dropped() {
+    let mut d = Desk::new();
+    d.with(|b, _, cx| {
+        let old = b.reading;
+        b.choose_project("printer", cx);
+        assert_ne!(b.reading, old);
+        assert!(b.lines.is_empty(), "another project's lines do not stand under this one's name");
+        let said = || Said { at: 0, text: "late".into() };
+        b.hear(vec![Wire::Said(old, 0, said())], cx);
+        assert!(b.lines.is_empty());
+        b.hear(vec![Wire::Said(b.reading, 0, said())], cx);
+        assert_eq!(b.lines.len(), 1);
+    });
+}
+
+#[test]
+fn lines_stand_in_the_order_of_time_and_do_not_pile_up() {
+    let mut d = Desk::new();
+    d.with(|b, _, cx| {
+        let r = b.reading;
+        let line = |at| Wire::Said(r, 0, Said { at, text: format!("{at}") });
+        b.hear((0..7000).rev().map(line).collect(), cx);
+        assert!(b.lines.len() <= 6000);
+        assert!(b.lines.iter().zip(b.lines.iter().skip(1)).all(|(a, z)| a.at <= z.at));
+    });
+}
+
+#[test]
+fn the_finder_goes_where_it_says() {
+    let mut d = Desk::new();
+    d.press("ctrl-p");
+    d.act(|w, cx| w.input("covers", cx));
+    let first = d.with(|b, _, _| b.finder.as_ref().unwrap().items[0].go.clone());
+    assert_eq!(first, Go::Box(1, "library/covers".into()));
+    d.press("enter");
+    assert!(d.with(|b, _, _| b.finder.is_none()));
+    assert_eq!(d.project(), "library");
+    assert_eq!(d.with(|b, _, _| (b.at, b.site().row.clone())), (1, Some("library/covers".into())));
+    // Its arrows move in it, and Escape only closes it.
+    d.press("ctrl-p down down up");
+    assert_eq!(d.with(|b, _, _| b.finder.as_ref().unwrap().at), 1);
+    d.press("escape");
+    assert_eq!((d.project().as_str(), d.with(|b, _, _| b.finder.is_some())), ("library", false));
+}
+
+#[test]
+fn settings_change_what_they_say() {
+    let mut d = Desk::new();
+    d.press("ctrl-,");
+    assert_eq!(d.with(|b, _, _| b.settings), Some(Section::Appearance));
+    d.click("mode-1");
+    assert_eq!(d.with(|b, _, _| b.prefs.mode), Mode::Dark);
+    assert!(d.with(|_, _, cx| theme::colors(cx).dark));
+    d.click("theme-midnight");
+    assert_eq!(d.with(|b, _, _| b.prefs.dark.clone()), "midnight");
+    d.press("j");
+    assert_eq!(d.project(), "bakery", "the list under it does not move");
+    d.press("escape escape");
+    assert_eq!(d.with(|b, _, _| b.settings), None);
+}
+
+#[test]
+fn a_computer_is_added_and_removed_in_the_settings() {
+    let mut d = Desk::new();
+    let names = |d: &mut Desk| d.with(|b, _, _| b.prefs.computers.iter().map(|c| c.ssh.clone()).collect::<Vec<_>>());
+    d.with(|b, window, cx| b.open_settings(Section::Computers, window, cx));
+    d.with(|b, window, cx| b.add_box.update(cx, |t, cx| t.focus(window, cx)));
+    d.act(|w, cx| w.input("ssh me@cellar", cx));
+    d.press("enter");
+    assert_eq!(names(&mut d), ["attic", "me@cellar"]);
+    assert_eq!(d.with(|b, _, _| b.sites.len()), 3, "it stands in the title bar");
+    // What could be read as an option of ssh is not taken.
+    d.with(|b, window, cx| b.add_box.update(cx, |t, cx| t.focus(window, cx)));
+    d.act(|w, cx| w.input("-oProxyCommand=x", cx));
+    d.press("enter");
+    assert_eq!(names(&mut d).len(), 2);
+    d.click("forget-1");
+    assert_eq!(names(&mut d), ["attic"]);
+}
+
+#[test]
+fn a_computer_that_is_lost_keeps_its_place_and_says_so() {
+    let mut d = Desk::new();
+    d.with(|b, _, cx| {
+        b.hear(vec![Wire::News(demo::OTHER.into(), News::Lost("attic cannot be reached".into()))], cx);
+        assert_eq!(b.sites[1].link, Link::Lost("attic cannot be reached".into()));
+        assert_eq!(b.sites[1].projects.len(), 2, "what was known stays");
+    });
+    d.press("m");
+}
+
+#[test]
+fn a_project_that_starts_lets_its_boxes_down_and_the_rest_stand_still() {
+    let mut d = Desk::new();
+    d.with(|b, _, cx| {
+        let here = |n| Wire::News(String::new(), n);
+        let before = std::time::Instant::now();
+        b.hear(vec![here(demo::listing("", true, 1_800_000_000))], cx);
+        assert_eq!(b.site().projects.iter().filter(|p| p.live()).count(), 3);
+        assert!(!b.site().known("observatory/camera"), "striped until it is measured");
+        b.hear(vec![here(demo::figures("", true, 46))], cx);
+        let s = b.site();
+        let camera = &s.uses["observatory/camera"];
+        assert_eq!(camera.down.len(), 20, "655 MB in boxes of 32");
+        assert!(camera.down.iter().all(|t| *t >= before));
+        assert!(s.uses["bakery/web"].down.iter().all(|t| *t < before));
+        // Stopped, it is an outline as large as it was.
+        b.hear(vec![here(demo::listing("", false, 1_800_000_000))], cx);
+        let camera = &b.site().uses["observatory/camera"];
+        assert_eq!((camera.down.len(), camera.memory), (0, 0));
+        assert_eq!(camera.boxed, 655 << 20);
+    });
+}
+
+#[test]
+fn a_container_opens_beside_the_list_and_the_keys_go_on() {
+    let mut d = Desk::new();
+    d.press("l j j enter");
+    assert_eq!(d.with(|b, _, _| (b.drawer, b.only, b.tab)), (true, Some(2), Tab::Logs));
+    d.press("k");
+    assert_eq!(d.with(|b, _, _| (b.drawer, b.only)), (true, Some(1)), "it follows what is chosen");
+    d.press("j tab");
+    assert_eq!(d.with(|b, _, _| b.tab), Tab::Settings);
+    assert!(d.with(|b, _, _| b.site().details["bakery/web"].env.iter().any(|(n, _)| n == "SESSION_SECRET")));
+    d.press("v");
+    assert!(d.with(|b, _, _| b.reveal.contains("SESSION_SECRET")));
+    d.press("k j");
+    assert!(d.with(|b, _, _| b.reveal.is_empty()), "another container's secrets are hidden again");
+    d.click("graph-Memory");
+    d.click("range-60");
+    assert_eq!(d.with(|b, _, _| (b.graph, b.range)), (Graph::Memory, 60));
+    d.press("escape");
+    assert_eq!(d.with(|b, _, _| (b.drawer, b.only)), (false, None));
+    d.press("h j");
+    assert_eq!(d.project(), "printer");
+}
+
+#[test]
+fn a_stretch_of_the_graph_chooses_the_lines() {
+    let mut d = Desk::new();
+    d.press("l j j enter");
+    let all = d.with(|b, _, _| b.shown.len());
+    d.with(|b, _, cx| {
+        let from = b.lines[b.shown[2]].at;
+        let to = b.lines[b.shown[5]].at;
+        b.set_span(Some((from, to)), cx);
+        assert_eq!(b.shown.len(), 4);
+    });
+    d.press("escape");
+    assert_eq!(d.with(|b, _, _| (b.span, b.shown.len(), b.drawer)), (None, all, true), "the container stays open");
+    d.press("[");
+    let first = d.with(|b, _, _| b.span).unwrap();
+    d.press("[");
+    assert_eq!(d.with(|b, _, _| b.span).unwrap().1, first.0, "the one before it");
+    d.press("] ]");
+    assert_eq!(d.with(|b, _, _| b.span), None, "after the latest there is only now");
+}
+
+#[test]
+fn a_project_stops_and_can_be_started_again() {
+    let mut d = Desk::new();
+    d.press("s");
+    assert_eq!(d.with(|b, _, _| b.site().projects.iter().find(|p| p.name == "bakery").unwrap().up()), 0);
+    assert_eq!(d.project(), "bakery", "it stays chosen");
+    let notice = d.with(|b, _, _| b.notice.clone()).unwrap();
+    assert_eq!((notice.text.as_str(), notice.trouble), ("Stopped bakery", false));
+    d.press("u");
+    assert_eq!(d.with(|b, _, _| b.site().current().unwrap().up()), 5);
+    assert!(d.with(|b, _, _| b.notice.is_none() && b.site().doing.is_empty()));
+    // One container, by its own keys.
+    d.press("l j p");
+    let state = |d: &mut Desk| d.with(|b, _, _| b.site().current().unwrap().boxes[b.row().unwrap()].state);
+    assert_eq!(state(&mut d), State::Paused);
+    d.press("s");
+    assert_eq!(state(&mut d), State::Running);
+    d.press("s");
+    assert_eq!((state(&mut d), d.with(|b, _, _| b.site().current().unwrap().up())), (State::Stopped, 4));
+}
+
+#[test]
+fn on_another_computer_a_whole_project_stops_only_after_a_question() {
+    let mut d = Desk::new();
+    d.press("m s");
+    let up = |d: &mut Desk| d.with(|b, _, _| b.site().current().unwrap().up());
+    assert_eq!(d.with(|b, _, _| b.ask.as_ref().unwrap().title.clone()), "Stop library on attic?");
+    d.press("j enter");
+    assert_eq!(
+        (d.project().as_str(), up(&mut d)),
+        ("library", 3),
+        "nothing else hears the keys, and Enter is no answer"
+    );
+    d.press("n");
+    assert!(d.with(|b, _, _| b.ask.is_none()));
+    assert_eq!(up(&mut d), 3);
+    d.press("s y");
+    assert_eq!(up(&mut d), 0);
+    // One container there does not have to be asked for.
+    d.press("s l s");
+    assert_eq!((d.with(|b, _, _| b.ask.is_none()), up(&mut d)), (true, 2));
+}
+
+#[test]
+fn deleting_always_asks_and_escape_is_no() {
+    let mut d = Desk::new();
+    d.press("l j d");
+    let (title, mind) = d.with(|b, _, _| b.ask.as_ref().map(|a| (a.title.clone(), a.mind.clone())).unwrap());
+    assert_eq!(title, "Delete mongodb?");
+    assert!(mind.unwrap().contains("running"));
+    d.press("escape");
+    assert_eq!(d.with(|b, _, _| (b.ask.is_none(), b.site().current().unwrap().boxes.len())), (true, 5));
+    d.press("d y");
+    assert_eq!(d.with(|b, _, _| b.site().current().unwrap().boxes.len()), 4);
+    d.press("h d");
+    d.click("ask-yes");
+    assert_eq!(d.project(), "printer", "the project is gone, and another one is chosen");
+}
+
+#[test]
+fn what_went_wrong_is_said_and_who_only_waited_is_counted() {
+    let mut d = Desk::new();
+    d.with(|b, _, cx| {
+        b.demo_pace = std::time::Duration::from_secs(3600);
+        b.want(0, What::Restart, Of::Project("bakery".into()), cx);
+        let job = b.last_job;
+        let step = |b: &mut Berth, s, cx: &mut gpui_kit::Context<Berth>| b.hear(vec![Wire::Step(job, s)], cx);
+        step(b, Step::Phase("bakery/web".into(), Phase::Waits("bakery/postgres".into())), cx);
+        let web = b.site().current().unwrap().boxes[2].clone();
+        assert_eq!(b.state_words(&web, 0).0, "waits for postgres");
+        // It is not begun twice.
+        b.want(0, What::Stop, Of::Project("bakery".into()), cx);
+        assert_eq!(b.last_job, job);
+        step(
+            b,
+            Step::Failed("bakery/postgres".into(), "listen tcp 0.0.0.0:5432: bind: address already in use".into()),
+            cx,
+        );
+        step(b, Step::Failed("bakery/web".into(), String::new()), cx);
+        step(b, Step::Over, cx);
+        let n = b.notice.clone().unwrap();
+        assert_eq!(n.text, "postgres could not be restarted");
+        assert_eq!(n.more, "port 5432 is taken by another program. 1 more needs it");
+        assert!(n.trouble && b.site().doing.is_empty());
+    });
+}
+
+#[test]
+fn volumes_in_use_cannot_be_chosen_and_the_rest_go_after_a_question() {
+    let mut d = Desk::new();
+    d.press("3");
+    assert_eq!(d.with(|b, _, _| b.page), Page::Store(Kind::Volumes));
+    let rows = d.with(|b, _, cx| b.shelf(Kind::Volumes, cx));
+    assert_eq!(rows.len(), 8);
+    assert_eq!(rows[0].name, "greenhouse_models", "the largest first");
+    d.press("d");
+    assert!(d.with(|b, _, _| b.ask.is_none()), "nothing is chosen");
+    d.press("space j j space");
+    assert_eq!(d.with(|b, _, _| b.picked.len()), 2);
+    // observatory's: stopped, but its container is there.
+    let kept = rows.iter().position(|r| r.name == "observatory_pgdata").unwrap();
+    d.with(|b, _, cx| {
+        b.shelf_at = kept;
+        b.pick_this(cx);
+        assert_eq!(b.picked.len(), 2);
+    });
+    d.press("c");
+    assert_eq!(d.with(|b, _, _| b.notice.clone().unwrap().text), "Saved 2 copies");
+    d.press("d");
+    let ask = d.with(|b, _, _| b.ask.clone()).unwrap();
+    assert_eq!(ask.title, "Delete these 2 volumes?");
+    assert!(ask.mind.unwrap().starts_with("One of them may hold a database"));
+    d.press("y");
+    assert_eq!(d.with(|b, _, cx| (b.shelf(Kind::Volumes, cx).len(), b.picked.len())), (6, 0));
+    d.press("/");
+    d.act(|w, cx| w.input("photo", cx));
+    assert_eq!(d.with(|b, _, cx| b.shelf(Kind::Volumes, cx).len()), 1);
+    d.press("escape escape");
+    assert_eq!(d.with(|b, _, _| b.page), Page::Projects);
+}
+
+#[test]
+fn all_nameless_images_are_chosen_at_once() {
+    let mut d = Desk::new();
+    d.press("2");
+    d.click("pick-nameless");
+    assert_eq!(d.with(|b, _, _| b.picked.len()), 3);
+    d.click("delete-picked");
+    d.press("y");
+    assert!(d.with(|b, _, cx| b.shelf(Kind::Images, cx).iter().all(|r| r.names[0] != r.id)));
+    d.press("m");
+    assert!(d.with(|b, _, cx| !b.shelf(Kind::Images, cx).is_empty()), "the other computer's are read too");
+}
+
+#[test]
+fn a_project_is_made_anew_only_after_its_images_came_and_a_question() {
+    let mut d = Desk::new();
+    let behind = |d: &mut Desk| d.with(|b, _, _| b.site().behind(b.site().current().unwrap()).len());
+    let said = |d: &mut Desk| d.with(|b, _, _| b.notice.clone().unwrap());
+    d.press("n");
+    assert_eq!(said(&mut d).text, "Fetched 2 images");
+    assert_eq!(behind(&mut d), 2, "fetching changes no container");
+    assert!(d.with(|b, _, _| b.ask.is_none()), "and asks nothing by itself: a key pressed then would answer it");
+    d.press("u");
+    let ask = d.with(|b, _, _| b.ask.clone()).unwrap();
+    assert_eq!(ask.title, "Make bakery anew?");
+    assert!(ask.more.starts_with("mongodb and postgres run older images. Compose makes all 5 anew"), "{}", ask.more);
+    assert!(ask.mind.unwrap().starts_with("mongodb and postgres hold databases"));
+    d.press("n");
+    assert_eq!(behind(&mut d), 2, "no is no");
+    d.click("project-anew");
+    d.press("y");
+    assert_eq!(behind(&mut d), 0);
+    d.press("n");
+    assert_eq!(said(&mut d).text, "bakery has the newest images");
+    // All of the printer's are the newest from the start.
+    d.press("j n");
+    assert_eq!(said(&mut d).text, "printer has the newest images");
+}
+
+#[test]
+fn the_page_of_images_looks_first_and_fetches_then() {
+    let mut d = Desk::new();
+    d.press("2 n");
+    let said = |d: &mut Desk| d.with(|b, _, _| b.notice.clone().unwrap());
+    assert_eq!(said(&mut d).text, "2 images have a newer one");
+    assert_eq!(d.with(|b, _, _| (b.site().newer.len(), b.site().newest.len() > 5)), (2, false), "nothing came yet");
+    d.click("newer-images");
+    let n = said(&mut d);
+    assert_eq!((n.text.as_str(), n.more.as_str()), ("Fetched 2 images", "bakery still runs the older"));
+    assert!(d.with(|b, _, _| b.site().newer.is_empty()));
+    // What was not fetched is told, and the rest is kept.
+    d.with(|b, _, cx| {
+        b.demo_pace = std::time::Duration::from_secs(3600);
+        b.fetch(0, vec!["docker.io/library/cups:2.4".into(), "docker.io/library/no:1".into()], None, cx);
+        let nth = b.last_fetch;
+        b.fetch(0, vec!["docker.io/library/redis:8".into()], None, cx);
+        assert_eq!((b.last_fetch, b.fetch.is_some()), (nth, true), "one at a time");
+        let far = Far { done: 5 << 20, of: 40 << 20, bytes: true };
+        b.hear(vec![Wire::Fetch(nth, Word::At(1, far))], cx);
+        let failed = vec![("docker.io/library/no:1".into(), "manifest unknown: manifest unknown".into())];
+        b.hear(vec![Wire::Fetch(nth, Word::Fetched(Fetched { failed, ..Fetched::default() }))], cx);
+        let n = b.notice.clone().unwrap();
+        assert_eq!((n.text.as_str(), n.trouble), ("no:1 could not be fetched", true));
+        assert_eq!(n.more, "the registry has no image of that name");
+        assert!(b.site().newest.len() > 5, "what is known stays, when the list could not be read");
+        b.fetch(0, vec!["docker.io/library/redis:8".into()], None, cx);
+    });
+    d.click("fetch-stop");
+    assert_eq!(
+        d.with(|b, _, _| (b.fetch.is_none(), b.notice.clone().unwrap().text)),
+        (true, "Stopped fetching".into())
+    );
+}
+
+#[test]
+fn an_image_is_fetched_by_its_name() {
+    let mut d = Desk::new();
+    d.press("a");
+    assert_eq!(d.with(|b, _, _| b.page), Page::Store(Kind::Images));
+    let items = |d: &mut Desk| {
+        d.with(|b, _, _| b.finder.as_ref().unwrap().items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>())
+    };
+    assert!(items(&mut d).contains(&"Fetch mongo:9.0".to_owned()), "those that are here are offered");
+    d.act(|w, cx| w.input("caddy:2", cx));
+    assert_eq!(items(&mut d), ["Fetch caddy:2"]);
+    let has = |d: &mut Desk, n: &str| {
+        d.with(|b, _, cx| b.shelf(Kind::Images, cx).iter().any(|r| r.names.contains(&n.to_owned())))
+    };
+    assert!(!has(&mut d, "docker.io/library/caddy:2"));
+    d.press("enter");
+    assert!(d.with(|b, _, _| b.finder.is_none()) && has(&mut d, "docker.io/library/caddy:2"));
+    d.press("a");
+    d.act(|w, cx| w.input("not a name", cx));
+    assert!(items(&mut d).is_empty());
+    // It was opened before they were read: they are offered as soon as they are.
+    d.press("escape 1");
+    let read = d.with(|b, _, _| b.sites[0].stores.take());
+    d.with(|b, w, cx| b.go(crate::finder::Go::Get, w, cx));
+    d.with(|b, _, _| b.sites[0].stores = None);
+    d.with(|b, _, cx| b.images_came(cx));
+    assert!(items(&mut d).is_empty());
+    d.with(|b, _, _| b.sites[0].stores = read);
+    d.with(|b, _, cx| b.images_came(cx));
+    assert!(items(&mut d).contains(&"Fetch mongo:9.0".to_owned()));
+}
+
+#[test]
+fn a_unit_is_shown_and_changed() {
+    let mut d = Desk::new();
+    let said = |d: &mut Desk| d.with(|b, _, _| b.notice.clone().map(|n| n.text).unwrap_or_default());
+    let typed = |d: &mut Desk, t: &str| {
+        let t = t.to_owned();
+        d.with(move |b, window, cx| {
+            b.edit.as_ref().unwrap().text.clone().update(cx, |x, cx| x.set_value(t.clone(), window, cx));
+        });
+    };
+    let text = |d: &mut Desk| d.with(|b, _, cx| b.edit.as_ref().unwrap().text.read(cx).value().to_string());
+    // Of bakery compose has the say.
+    d.press("l enter tab tab e");
+    assert!(d.with(|b, _, _| b.tab == crate::app::Tab::Logs && b.edit.is_none()));
+    assert_eq!(said(&mut d), "keycloak has no unit file");
+    d.press("escape h j l enter tab tab");
+    assert!(d.with(|b, _, _| b.tab == crate::app::Tab::Unit), "printer belongs to systemd");
+    d.press("e");
+    let was = text(&mut d);
+    assert!(was.contains("ADMIN_PASSWORD=only-for-the-demo"), "to change it one has to see it");
+    // Its letters are written now, and do nothing else.
+    d.press("s");
+    assert!(d.with(|b, _, _| b.jobs.is_empty()));
+    typed(&mut d, &was.replace("Image=", "Imgae="));
+    d.press("ctrl-s");
+    assert!(d.with(|b, _, _| b.edit.as_ref().unwrap().trouble.clone().unwrap().contains("No Image")));
+    d.press("escape");
+    assert!(d.with(|b, _, _| b.edit.is_some()), "one Esc does not throw it away");
+    d.press("escape");
+    assert!(d.with(|b, _, _| b.edit.is_none()));
+    d.press("e");
+    assert_eq!(text(&mut d), was);
+    typed(&mut d, &was.replace("TZ=UTC", "TZ=Asia/Tokyo"));
+    // The window may go into the tray meanwhile.
+    d.with(|b, window, cx| {
+        b.goes_away(cx);
+        b.comes_back(window, cx);
+    });
+    d.press("ctrl-s");
+    assert_eq!(said(&mut d), "Saved printer.container");
+    let offer = d.with(|b, _, _| b.notice.clone().unwrap().offer.unwrap().0.to_string());
+    assert_eq!(offer, "Restart printer");
+    d.press("e");
+    assert!(text(&mut d).contains("Asia/Tokyo"));
+    d.press("escape");
+    assert!(d.with(|b, _, _| b.edit.is_none()), "nothing was changed");
+    d.press("d");
+    assert_eq!(said(&mut d), "printer belongs to systemd");
+    assert!(d.with(|b, _, _| b.ask.is_none()));
+}
+
+#[test]
+fn what_systemd_stopped_is_still_there() {
+    let mut d = Desk::new();
+    d.press("j l");
+    let news = |b: &crate::app::Berth, but: &[&str], id: &str| {
+        let crate::machine::News::Listing { mut all, empty } =
+            crate::demo::listing(&b.site().key, false, 2_000_000_000)
+        else {
+            unreachable!()
+        };
+        all.retain(|c| !but.contains(&c.name.as_str()));
+        for c in all.iter_mut().filter(|c| c.name == "printer") {
+            c.id = id.into();
+        }
+        Wire::News(b.site().key.clone(), crate::machine::News::Listing { all, empty })
+    };
+    let printer = |d: &mut Desk| {
+        d.with(|b, _, _| {
+            let p = b.site().current().unwrap();
+            let c = p.boxes.iter().find(|c| c.name == "printer").unwrap();
+            (p.boxes.len(), c.id.clone(), c.up(), b.site().row.clone().unwrap() == c.id)
+        })
+    };
+    let before = printer(&mut d);
+    assert_eq!((before.0, before.2, before.3), (2, true, true));
+    // Podman has no such container any more.
+    d.with(|b, _, cx| {
+        let n = news(b, &["printer"], "");
+        b.hear(vec![n], cx);
+    });
+    assert_eq!(printer(&mut d), (2, "unit:printer.service".into(), false, true));
+    // Stopped by its unit, it takes with it what needs it, and both are offered to be started again.
+    d.with(|b, _, cx| {
+        let n = news(b, &[], "again");
+        b.hear(vec![n], cx);
+        b.want(0, crate::act::What::Stop, crate::doing::Of::Box("printer/printer-queue".into()), cx);
+    });
+    assert_eq!(d.with(|b, _, _| b.notice.clone().unwrap().more), "", "the demo's others go on");
+    // Its new one is another to Podman, and the same to whoever looks at it.
+    d.with(|b, _, cx| {
+        let n = news(b, &[], "new");
+        b.hear(vec![n], cx);
+        assert_eq!(b.site().now_called(&before.1), "new");
+    });
+    assert_eq!(printer(&mut d), (2, "new".into(), true, true));
+    d.with(|b, _, cx| {
+        let n = news(b, &["printer"], "");
+        b.hear(vec![n], cx);
+        assert_eq!(b.site().now_called("new"), "unit:printer.service");
+    });
+}
+
+#[test]
+fn the_finder_does_things_and_the_menu_lists_them() {
+    let mut d = Desk::new();
+    d.press("ctrl-p");
+    d.act(|w, cx| w.input("re bak", cx));
+    let names =
+        d.with(|b, _, _| b.finder.as_ref().unwrap().items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>());
+    assert_eq!(names[0], "Restart bakery", "{names:?}");
+    d.press("escape ctrl-p");
+    d.act(|w, cx| w.input("bakery", cx));
+    let first = d.with(|b, _, _| b.finder.as_ref().unwrap().items[0].go.clone());
+    assert_eq!(first, Go::Project(0, "bakery".into()), "a name alone goes there, and does nothing");
+    d.press("escape .");
+    let names =
+        d.with(|b, _, _| b.finder.as_ref().unwrap().items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        names,
+        [
+            "Restart bakery",
+            "Stop bakery",
+            "Update bakery",
+            "Open the folder of bakery",
+            "Compose up bakery",
+            "Delete bakery"
+        ]
+    );
+    d.act(|w, cx| w.input("stop", cx));
+    d.press("enter");
+    assert_eq!(d.with(|b, _, _| b.site().projects.iter().filter(|p| p.live()).count()), 1);
+}
+
+#[test]
+fn every_key_that_is_listed_is_bound_and_every_button_can_be_pressed() {
+    let mut d = Desk::new();
+    d.click("project-more");
+    assert!(d.with(|b, _, _| b.finder.is_some()));
+    d.press("escape");
+    d.click("project-Stop");
+    assert_eq!(d.with(|b, _, _| b.site().current().unwrap().up()), 0);
+    d.click("notice-offer");
+    assert_eq!(d.with(|b, _, _| b.site().current().unwrap().up()), 5);
+    d.press("l j j");
+    d.click("row-stop");
+    assert_eq!(d.with(|b, _, _| b.site().current().unwrap().up()), 4);
+    d.click("notice-close");
+    d.press("enter");
+    d.click("open-Start");
+    assert_eq!(d.with(|b, _, _| b.site().current().unwrap().up()), 5);
+    d.click("open-shell");
+    assert!(d.with(|b, _, _| b.notice.clone()).unwrap().text.contains("demo"));
+    d.click("tab-Settings");
+    d.click("reveal");
+    assert!(d.with(|b, _, _| !b.reveal.is_empty()));
+    d.click("open-close");
+    assert!(d.with(|b, _, _| !b.drawer));
+    d.click("page-Images");
+    assert_eq!(d.with(|b, _, _| b.page), Page::Store(Kind::Images));
+}
+
+#[test]
+fn text_grows_and_shrinks_by_key() {
+    let mut d = Desk::new();
+    let text = |d: &mut Desk| d.with(|b, _, _| b.prefs.text);
+    d.press("ctrl-= ctrl-+");
+    assert_eq!(text(&mut d), 125);
+    d.press("ctrl-+ ctrl-+");
+    assert_eq!(text(&mut d), 150, "no larger");
+    assert_eq!(d.with(|b, _, _| b.notice.clone()).unwrap().more, "It does not get larger");
+    d.press("ctrl-0");
+    assert_eq!(text(&mut d), 100);
+    // While something is written, too: these are no letters.
+    d.press("/ ctrl-- ctrl-- ctrl--");
+    assert_eq!(text(&mut d), 80);
+    d.press("ctrl-0");
+}
+
+#[test]
+fn ctrl_f_searches_all_settings_and_the_rows_work_there() {
+    let mut d = Desk::new();
+    let typed = |d: &mut Desk| d.with(|b, _, cx| b.settings_box.read(cx).value().to_string());
+    d.press("ctrl-,");
+    d.act(|w, cx| w.input("movement", cx));
+    assert_eq!(typed(&mut d), "movement", "the cursor is there from the start");
+    let was = d.with(|b, _, _| b.prefs.motion);
+    d.click("motion");
+    assert_ne!(d.with(|b, _, _| b.prefs.motion), was, "the switch works among what was found");
+    for (words, n) in
+        [("text size", 2), ("size text", 2), ("no such thing", 0), ("attic", 2), ("zoom", 1), ("delete", 1)]
+    {
+        d.with(|b, window, cx| b.settings_box.update(cx, |t, cx| t.set_value(words, window, cx)));
+        d.with(|_, _, cx| cx.notify());
+        assert_eq!(d.with(|b, _, _| b.settings_found), n, "{words}");
+    }
+    // It stays there after a click, a section, the finder and Escape.
+    let there = |d: &mut Desk| d.with(|b, window, cx| b.settings_box.focus_handle(cx).is_focused(window));
+    assert!(there(&mut d));
+    d.press("escape");
+    assert_eq!((typed(&mut d).as_str(), d.with(|b, _, _| b.settings.is_some()), there(&mut d)), ("", true, true));
+    d.click("section-Keys");
+    assert!(there(&mut d));
+    d.press("ctrl-p escape");
+    assert!(there(&mut d));
+    let at = d.with(|b, _, _| b.settings_scroll.offset().y);
+    d.press("pagedown");
+    assert!(d.with(|b, _, _| b.settings_scroll.offset().y) < at, "and the page still turns");
+    // Nothing is written: one Escape closes them, and the letters are keys again.
+    d.press("escape");
+    assert!(d.with(|b, _, _| b.settings.is_none()));
+    d.press("j");
+    assert_eq!(d.project(), "printer");
+    d.press("ctrl-, ctrl-, k ctrl-,");
+    assert_eq!(d.project(), "bakery");
+    d.click("settings-close");
+    d.press("j");
+    assert_eq!(d.project(), "printer");
+}
+
+/// What a berth may use, invented: no picture tells of the computer it was drawn on.
+fn uses(b: &mut Berth) {
+    let now = jiff::Timestamp::now().as_millisecond();
+    let wave = |i: i64| ((i * 37 % 17) as f64 / 17.).powi(3);
+    b.own.card = Some(("Example Graphics 100".into(), "Example driver 1.0".into(), false));
+    let ms = |m: f64| std::time::Duration::from_secs_f64(m / 1000.);
+    let _ = own::BEGUN.set(std::time::Instant::now().checked_sub(ms(1.9e6)).unwrap());
+    let _ = own::FIRST.set(ms(120.));
+    let mut cpu = 9.;
+    for i in 0..=150 {
+        cpu += 2. * (0.004 + 0.011 * wave(i));
+        b.own.answers = Some(own::Answers {
+            last: ms(7. + 9. * wave(i * 3)),
+            most: ms(17.),
+            slowest: ms(41.),
+            draw: ms(3.4),
+            drawn: 2140,
+        });
+        let engine = own::Engine { busy: (cpu * 4e8) as u64, of: None, many: 1 };
+        b.own.take(own::Look {
+            at: now - (150 - i) * 2000,
+            cpu: std::time::Duration::from_secs_f64(cpu),
+            memory: (118 << 20) + ((i as u64 * 60) << 10),
+            most: 131 << 20,
+            shared: 62 << 20,
+            threads: 28,
+            files: 45,
+            card: Some(own::Card {
+                driver: "example".into(),
+                memory: 3 << 20,
+                engines: [("gfx".to_owned(), engine)].into(),
+            }),
+            ssh: 1,
+            ssh_memory: 9 << 20,
+            ..Default::default()
+        });
+    }
+    b.own.pings = [(String::new(), Some(ms(0.6))), ("attic".to_owned(), Some(ms(14.)))].into();
+}
+
+#[test]
+fn berth_tells_what_it_uses_itself() {
+    let mut d = Desk::new();
+    let watched = |d: &mut Desk| d.with(|b, _, _| b.own.watched);
+    d.press("ctrl-,");
+    assert!(!watched(&mut d), "seldom, while nobody looks");
+    d.click("section-Usage");
+    assert!(watched(&mut d));
+    // Nothing is known yet, and it can be drawn.
+    d.with(|b, _, cx| {
+        uses(b);
+        cx.notify();
+    });
+    let (cpu, card) = d.with(|b, _, _| b.own.share.map(|s| (s.cpu, s.card.unwrap()))).unwrap();
+    assert!((0.3..1.6).contains(&cpu) && card < cpu, "{cpu} {card}");
+    assert!(d.with(|b, _, _| b.own.past.len()) >= 150);
+    let answers = d.with(|b, _, _| b.own.answers);
+    assert!(answers.is_none_or(|a| a.last <= a.slowest), "{answers:?}");
+    // The search finds it, and it is read often there too.
+    d.click("section-Keys");
+    assert!(!watched(&mut d));
+    d.act(|w, cx| w.input("gpu", cx));
+    assert!(watched(&mut d));
+    assert_eq!(d.with(|b, _, _| b.settings_found), 3, "the figures, the card, and thanks to GPUI");
+    d.press("escape escape");
+    assert!(!watched(&mut d));
+}
+
+#[test]
+fn the_tray_is_told_in_short() {
+    let mut d = Desk::new();
+    assert_eq!(d.with(|b, _, _| b.in_short().join(", ")), "This laptop: 7/11, attic: 5/5");
+    d.with(|b, _, cx| b.hear(vec![Wire::News("attic".into(), News::Lost("gone".into()))], cx));
+    assert_eq!(d.with(|b, _, _| b.in_short()[1].clone()), "attic: not connected");
+}
+
+#[test]
+fn ctrl_f_searches_what_is_on_screen() {
+    let mut d = Desk::new();
+    d.press("ctrl-f");
+    d.act(|w, cx| w.input("warning", cx));
+    assert_eq!(d.with(|b, _, _| b.query.clone()), "warning");
+    d.press("escape 3 ctrl-f");
+    d.act(|w, cx| w.input("photo", cx));
+    assert_eq!(d.with(|b, _, cx| b.shelf(Kind::Volumes, cx).len()), 1);
+    d.press("escape 1 l j j enter tab ctrl-f");
+    d.act(|w, cx| w.input("log_level", cx));
+    assert_eq!(d.with(|b, _, cx| b.detail_box.read(cx).value().to_string()), "log_level");
+    d.press("escape escape");
+    assert!(d.with(|b, _, _| !b.drawer));
+}
+
+#[test]
+fn what_lies_beyond_the_deck_can_be_shown() {
+    let mut d = Desk::empty(940., 600.);
+    d.with(|b, _, cx| b.demo(45, cx));
+    d.press("ctrl-= ctrl-= ctrl-=");
+    assert_eq!((d.project().as_str(), d.with(|b, _, _| b.slide)), ("bakery", 0.));
+    d.click("deck-more");
+    let far = d.with(|b, _, _| b.slide);
+    assert!(far > 0.);
+    // The button slides on until there is no more, and then back.
+    for _ in 0..3 {
+        d.click("deck-more");
+        if d.with(|b, _, _| b.slide) == 0. {
+            break;
+        }
+    }
+    assert_eq!(d.with(|b, _, _| b.slide), 0.);
+    // What is chosen comes into view by itself, and so in the folded deck.
+    d.press("j j");
+    assert!(d.with(|b, _, _| b.slide) > 0.);
+    d.press("g g");
+    assert_eq!(d.with(|b, _, _| b.slide), 0.);
+    d.press("j j l enter");
+    assert!(d.with(|b, _, _| b.drawer && b.slide > 0.));
+    d.press("escape h g g");
+    // Two fingers: along the deck, or down as a plain wheel does.
+    for delta in [point(px(-60.), px(4.)), point(px(0.), px(-60.))] {
+        let at = d.with(|b, _, _| b.slide);
+        d.act(|w, cx| {
+            let e = ScrollEvent {
+                position: point(px(200.), px(120.)),
+                delta: ScrollDelta::Pixels(delta),
+                ..Default::default()
+            };
+            w.dispatch_event(PlatformInput::Scroll(e), cx);
+        });
+        assert!(d.with(|b, _, _| b.slide) > at, "{delta:?}");
+    }
+    d.press("ctrl-0");
+    assert_eq!(d.with(|b, _, _| b.slide), 0., "with room for all there is nowhere to slide");
+}
+
+#[test]
+fn known_sizes_stay_until_new_ones_come() {
+    let mut d = Desk::new();
+    d.press("3");
+    d.with(|b, _, cx| {
+        let mut new = demo::stores("");
+        let first = new.volumes.remove(0).name;
+        new.disk = None;
+        new.volumes.iter_mut().for_each(|v| v.size = None);
+        b.hear(vec![Wire::Stores(String::new(), Ok(new))], cx);
+        let rows = b.shelf(Kind::Volumes, cx);
+        assert!(rows.len() == 7 && rows.iter().all(|r| r.size.is_some() && r.name != first));
+    });
+}
+
+#[test]
+fn news_that_changes_nothing_draws_nothing() {
+    let mut d = Desk::empty(1000., 700.);
+    let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+    let berth = d.berth.clone();
+    let count = drawn.clone();
+    let _watch = d.cx.update(|cx| cx.observe(&berth, move |_, _| count.set(count.get() + 1)));
+    let here = |n| Wire::News(String::new(), n);
+    d.with(|b, _, cx| {
+        b.hear(
+            vec![
+                here(News::Found { home: String::new() }),
+                here(demo::room("")),
+                here(News::Listing { all: vec![], empty: vec![] }),
+            ],
+            cx,
+        );
+    });
+    let was = drawn.get();
+    assert!(was > 0);
+    d.with(|b, _, cx| b.hear(vec![here(News::Figures(vec![])), here(demo::room(""))], cx));
+    assert_eq!(drawn.get(), was);
+}
+
+#[test]
+fn every_size_and_state_can_be_drawn() {
+    for (w, h) in [(940., 600.), (1100., 700.), (2560., 1440.)] {
+        let mut d = Desk::empty(w, h);
+        d.act(|_, _| {});
+        d.with(|b, _, cx| {
+            b.demo(3, cx);
+            for (i, state) in [State::Paused, State::Moving].into_iter().enumerate() {
+                let News::Listing { mut all, empty } = demo::listing("", true, 0) else { unreachable!() };
+                all[i].state = state;
+                b.hear(vec![Wire::News(String::new(), News::Listing { all, empty })], cx);
+            }
+        });
+        d.act(|_, _| {});
+        d.press("l enter tab");
+        d.press("tab [ escape escape 2 3 d space space j space d");
+        d.press("escape escape escape 2 n a escape 1");
+        d.with(|b, _, cx| {
+            b.demo_pace = std::time::Duration::from_secs(3600);
+            b.fetch(1, vec!["docker.io/library/a-very-long-name-of-an-image-that-goes-on:1".into()], None, cx);
+        });
+        for s in Section::ALL {
+            d.with(|b, window, cx| b.open_settings(s, window, cx));
+            d.act(|_, _| {});
+        }
+        d.press("escape ctrl-p");
+    }
+}
+
+#[test]
+#[ignore = "writes pictures to design/now"]
+fn pictures() {
+    let mut d = Desk::new();
+    d.press("l j j");
+    d.shot("1-projects");
+    d.press("m h");
+    d.shot("2-other-computer");
+    d.press("m ctrl-p");
+    d.shot("3-commands");
+    d.press("escape ctrl-,");
+    d.shot("4-settings");
+    d.with(|b, window, cx| b.open_settings(Section::Computers, window, cx));
+    d.shot("5-computers");
+    d.with(|b, _, cx| b.change(cx, |p| p.mode = Mode::Dark));
+    d.press("escape");
+    d.shot("6-dark");
+    let mut small = Desk::empty(940., 600.);
+    small.with(|b, _, cx| b.demo(45, cx));
+    small.shot("7-small");
+    small.press("l j j enter");
+    small.shot("13-small-container");
+
+    let mut d = Desk::new();
+    d.press("ctrl-, ctrl-f");
+    d.act(|w, cx| w.input("colours", cx));
+    d.shot("19-settings-search");
+    d.press("escape escape l j j enter tab ctrl-f");
+    d.act(|w, cx| w.input("data", cx));
+    d.shot("20-container-search");
+
+    let mut d = Desk::new();
+    d.with(|b, window, cx| {
+        uses(b);
+        b.open_settings(Section::Usage, window, cx);
+    });
+    d.shot("22-usage");
+    d.with(|b, _, _| b.settings_scroll.scroll_to_bottom());
+    d.shot("23-usage-in-detail");
+
+    let mut large = Desk::empty(1100., 700.);
+    large.with(|b, _, cx| b.demo(45, cx));
+    large.press("ctrl-= ctrl-= ctrl-=");
+    large.with(|b, _, _| b.notice = None);
+    large.shot("16-large");
+    large.click("deck-more");
+    large.shot("17-large-slid");
+    large.press("l enter");
+    large.shot("18-large-container");
+    large.press("tab ctrl-f");
+    large.shot("21-large-search");
+    large.press("escape");
+    large.press("ctrl-0");
+
+    let mut d = Desk::new();
+    d.with(|b, _, cx| b.change(cx, |p| p.mode = Mode::Dark));
+    d.press("l j j enter");
+    d.click("range-60");
+    d.shot("8-container");
+    d.press("tab");
+    d.shot("9-container-settings");
+    d.with(|b, _, cx| b.change(cx, |p| p.mode = Mode::Light));
+    d.press("escape 3 space j space j j j space");
+    d.shot("10-volumes");
+    d.press("d");
+    d.shot("11-question");
+    d.press("n 2");
+    d.click("pick-nameless");
+    d.shot("12-images");
+    d.press("1 h g g .");
+    d.shot("14-menu");
+    d.press("escape 2 n");
+    d.shot("24-newer-images");
+    d.press("a");
+    d.act(|w, cx| w.input("po", cx));
+    d.shot("26-get-an-image");
+    d.press("escape 1 n u");
+    d.shot("27-make-anew");
+    d.press("n h j l enter tab");
+    d.shot("28-unit");
+    d.press("e");
+    d.shot("29-unit-changed");
+    d.press("escape escape h k");
+    d.with(|b, _, cx| {
+        b.demo_pace = std::time::Duration::from_secs(3600);
+        b.fetch(0, vec!["docker.io/library/redis:8".into(), "docker.io/library/cups:2.4".into()], None, cx);
+    });
+    d.with(|b, _, cx| {
+        let far = Far { done: 71 << 20, of: 112 << 20, bytes: true };
+        b.hear(vec![Wire::Fetch(b.last_fetch, Word::At(0, far))], cx);
+    });
+    d.shot("25-fetching");
+    d.with(|b, _, cx| {
+        b.stop_fetching(cx);
+        b.notice = None;
+        b.demo_pace = std::time::Duration::ZERO;
+    });
+    d.press("escape j j");
+    d.with(|b, _, cx| {
+        b.demo_pace = std::time::Duration::from_secs(3600);
+        b.want(0, What::Start, Of::Project("observatory".into()), cx);
+    });
+    d.with(|b, _, cx| {
+        let job = b.last_job;
+        let step = |id: &str, p| Wire::Step(job, Step::Phase(format!("observatory/{id}"), p));
+        b.demo_state.insert("observatory/catalogue".into(), State::Running);
+        let ready = Phase::Ready(std::time::Duration::from_millis(1240), std::time::Instant::now());
+        let all = [step("catalogue", ready), step("camera", Phase::Starting)];
+        let wait = ["dome", "weather"].map(|n| step(n, Phase::Waits("observatory/camera".into())));
+        b.hear(all.into_iter().chain(wait).collect(), cx);
+        b.demo_look(46, cx);
+    });
+    d.shot("15-starting");
+}
+
+/// `cargo test --release speed -- --ignored --nocapture`
+#[test]
+#[ignore = "measures; use a release build"]
+fn speed() {
+    let mut d = Desk::empty(1440., 900.);
+    d.with(|b, _, cx| {
+        // Forty projects of six, and a long log.
+        let News::Listing { all, .. } = demo::listing("", true, 0) else { unreachable!() };
+        let many = (0..40).flat_map(|n| {
+            all.iter().take(5).cloned().map(move |mut c| {
+                c.id = format!("{n}/{}", c.id);
+                c.project = Some(format!("project-{n:02}"));
+                c
+            })
+        });
+        b.demo(45, cx);
+        b.hear(vec![Wire::News(String::new(), News::Listing { all: many.collect(), empty: vec![] })], cx);
+        let r = b.reading;
+        b.hear(
+            (0..5000).map(|i| Wire::Said(r, 0, Said { at: i, text: format!("line {i} of a long log") })).collect(),
+            cx,
+        );
+    });
+    for keys in ["j", "k", "ctrl-p", "escape"] {
+        let mut took: Vec<_> = (0..60)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                d.act(|w, cx| w.press(keys, cx));
+                t.elapsed()
+            })
+            .collect();
+        took.sort();
+        println!("{keys}: half within {:?}, the slowest {:?} (three pictures laid out)", took[30], took[59]);
+    }
+}

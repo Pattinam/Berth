@@ -1,0 +1,141 @@
+//! The window's frame: our bar moves the window and carries its buttons.
+//!
+//! The bar that moves the window is from BoltTorrent 2.4.1 (`chrome.rs`), Copyright 2026 Piwqust,
+//! Apache-2.0. Changed for berth.
+
+use gpui_kit::{
+    App, ClickEvent, Corners, Decorations, Div, InteractiveElement as _, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ParentElement as _, Pixels, Role, Stateful, StatefulInteractiveElement as _, Styled as _, Window, WindowButton,
+    WindowButtonLayout, div, px,
+};
+
+use crate::theme::{Palette, Words as _, icon, u};
+
+/// How round the window's corners are, where it draws them itself.
+pub const RADIUS: f32 = 12.;
+/// What GPUI Kit draws around such a window on each side: a shadow and a line (`SHADOW_SIZE` and `BORDER_SIZE`
+/// in the `window_border.rs` of gpui-component, which are not public).
+const SHADOW: f32 = 20.;
+const LINE: f32 = 1.;
+const FRAME: f32 = 2. * (SHADOW + LINE);
+
+/// The size to open a window at for this much of it to be seen.
+pub fn with_frame((w, h): (f32, f32)) -> (f32, f32) {
+    (w + FRAME, h + FRAME)
+}
+
+/// The other way round.
+pub fn without_frame((w, h): (f32, f32)) -> (f32, f32) {
+    (w - FRAME, h - FRAME)
+}
+
+/// The part of a bar that moves the window: its empty places, for what stands on it and takes the
+/// pointer covers it.
+pub fn drag(bar: Stateful<Div>, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    // A press on the bar, until it travels or ends.
+    let pressed = window.use_keyed_state("chrome-drag", cx, |_, _| false);
+    let (down, up, out, moved) = (pressed.clone(), pressed.clone(), pressed.clone(), pressed);
+    bar.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        let on = !window.default_prevented();
+        down.update(cx, |p, _| *p = on);
+    })
+    .on_mouse_up(MouseButton::Left, move |_, _, cx| up.update(cx, |p, _| *p = false))
+    .on_mouse_down_out(move |_, _, cx| out.update(cx, |p, _| *p = false))
+    .on_mouse_move(move |e: &MouseMoveEvent, window, cx| {
+        if !*moved.read(cx) {
+            return;
+        }
+        moved.update(cx, |p, _| *p = false);
+        if e.pressed_button == Some(MouseButton::Left) {
+            window.start_window_move();
+        }
+    })
+    .on_click(|e: &ClickEvent, window, _| {
+        if e.click_count() == 2 && window.window_controls().maximize {
+            window.zoom_window();
+        }
+    })
+    .on_mouse_down(MouseButton::Right, window_menu)
+}
+
+/// The right button on the bar: the desktop's own menu for the window, if it has one.
+fn window_menu(e: &MouseDownEvent, window: &mut Window, _: &mut App) {
+    if !window.default_prevented() && window.window_controls().window_menu {
+        window.show_window_menu(e.position);
+    }
+}
+
+/// The window's buttons for one end of our bar.
+pub fn buttons(right: bool, p: &Palette, window: &Window, cx: &App) -> Option<Div> {
+    if !matches!(window.window_decorations(), Decorations::Client { .. }) {
+        return None;
+    }
+    let layout = cx.button_layout().unwrap_or_else(WindowButtonLayout::linux_default);
+    let can = window.window_controls();
+    let all: Vec<_> = (if right { layout.right } else { layout.left })
+        .into_iter()
+        .flatten()
+        .filter(|b| match b {
+            WindowButton::Minimize => can.minimize,
+            WindowButton::Maximize => can.maximize,
+            WindowButton::Close => true,
+        })
+        .map(|b| button(b, p, window.is_maximized()))
+        .collect();
+    (!all.is_empty()).then(|| div().flex_shrink_0().row().gap(u(2.)).children(all))
+}
+
+fn button(which: WindowButton, p: &Palette, maximized: bool) -> Stateful<Div> {
+    let (id, sign, name) = match which {
+        WindowButton::Minimize => ("cap-min", icon("cap-min", 18.), "Minimize"),
+        WindowButton::Maximize if maximized => ("cap-max", icon("cap-restore", 18.), "Restore"),
+        WindowButton::Maximize => ("cap-max", icon("cap-max", 18.), "Maximize"),
+        WindowButton::Close => ("cap-close", icon("cap-close", 18.), "Close"),
+    };
+    let lit = p.sel;
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(name)
+        .flex_shrink_0()
+        .size(u(30.))
+        .middle()
+        .rounded(px(8.))
+        .text_color(p.soft)
+        .hover(move |s| s.bg(lit))
+        .child(sign.text_color(p.soft))
+        // The bar must not take the press: it would move the window, or zoom it at the second one.
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_click(move |_, window, cx| match which {
+            WindowButton::Minimize => crate::home::minimize(window, cx),
+            WindowButton::Maximize => window.zoom_window(),
+            WindowButton::Close => crate::home::close(window, cx),
+        })
+}
+
+/// The corners that a part which touches them has to round. They are those within the frame's line, and square
+/// where the window stands against an edge or another window.
+pub fn corners(window: &Window) -> Corners<Pixels> {
+    let Decorations::Client { tiling: t } = window.window_decorations() else { return Corners::default() };
+    let round = |tiled: bool| px(if tiled { 0. } else { RADIUS - LINE });
+    Corners {
+        top_left: round(t.top || t.left),
+        top_right: round(t.top || t.right),
+        bottom_right: round(t.bottom || t.right),
+        bottom_left: round(t.bottom || t.left),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_opens_at_the_size_that_was_kept() {
+        assert_eq!(without_frame(with_frame((1280., 820.))), (1280., 820.));
+        assert_eq!(with_frame((940., 600.)), (982., 642.));
+    }
+}
