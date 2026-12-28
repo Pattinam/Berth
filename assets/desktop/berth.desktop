@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=berth
+GenericName=Containers
+Comment=Podman containers by project, on this computer and others
+Exec=berth
+Icon=berth
+Terminal=false
+StartupWMClass=berth
+StartupNotify=true
+SingleMainWindow=true
+Categories=Development;
+Keywords=podman;container;compose;image;volume;docker;

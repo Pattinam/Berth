@@ -1,0 +1,392 @@
+//! The window and what stays of berth without it.
+//!
+//! On Wayland no program can hide its window. So one that goes into the tray is closed, and what
+//! berth knows stays: `Berth`, its links to the computers, and what it is doing. Asked for, it
+//! gets a new window.
+
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+use async_channel::{Receiver, Sender};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, TitlebarOptions, Window, WindowBounds,
+    WindowDecorations, WindowOptions, component::TitleBar, px, size,
+};
+
+use crate::{app::Berth, chrome, own, prefs::Tray};
+
+/// What is asked of berth from outside its window.
+pub enum Asked {
+    /// With what lets its window come to the front.
+    Show(Option<String>),
+    /// The icon was clicked: the window comes to the front, or goes away if it is there already.
+    Turn(Option<String>),
+    Quit,
+    /// Whether anything shows the icon.
+    Panel(bool),
+}
+
+pub struct Home {
+    berth: Entity<Berth>,
+    window: Option<AnyWindowHandle>,
+    /// When it was last left for another one.
+    left: Option<Instant>,
+    /// A window is on its way.
+    opening: bool,
+    /// The tray's icon, as long as it is wanted.
+    tray: Option<mpsc::Sender<Vec<String>>>,
+    lines: Vec<String>,
+    /// Something shows it.
+    panel: bool,
+    name: String,
+    to: Sender<Asked>,
+}
+
+impl Global for Home {}
+
+/// What becomes of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fate {
+    /// berth goes on in the tray.
+    Tray,
+    Minimize,
+    Quit,
+}
+
+/// Without anybody to show the icon there would be no way back, so berth then does what every
+/// other program does.
+pub fn fate(closed: bool, wanted: Tray, panel: bool) -> Fate {
+    match (closed, wanted, panel) {
+        (true, Tray::Closed | Tray::Both, true) | (false, Tray::Both, true) => Fate::Tray,
+        (true, ..) => Fate::Quit,
+        (false, ..) => Fate::Minimize,
+    }
+}
+
+/// The first window, and all that stays when it goes. `asked`: what others ask of berth.
+pub fn begin(
+    name: &'static str,
+    seen: Option<(f32, f32, bool)>,
+    new: impl FnOnce(&mut Window, &mut App) -> Entity<Berth> + 'static,
+    (to, asked): (Sender<Asked>, Receiver<Asked>),
+    cx: &mut App,
+) {
+    let first = move |window: &mut Window, cx: &mut App| {
+        let berth = new(window, cx);
+        let lines = berth.read(cx).in_short();
+        let b = berth.clone();
+        watch(&berth, window, cx);
+        cx.set_global(Home {
+            berth,
+            window: Some(window.window_handle()),
+            left: None,
+            opening: false,
+            tray: None,
+            lines,
+            panel: false,
+            name: name.into(),
+            to,
+        });
+        cx.defer(sync);
+        b
+    };
+    open(seen, first, cx);
+    cx.on_window_closed(|cx, _| {
+        if cx.windows().is_empty() && !cx.global::<Home>().berth.read(cx).away {
+            cx.quit();
+        }
+    })
+    .detach();
+    cx.spawn(async move |cx| {
+        while let Ok(what) = asked.recv().await {
+            cx.update(|cx| match what {
+                Asked::Show(leave) => show(leave, cx),
+                Asked::Turn(leave) => turn(leave, cx),
+                Asked::Quit => quit(cx),
+                Asked::Panel(there) => cx.global_mut::<Home>().panel = there,
+            });
+        }
+    })
+    .detach();
+}
+
+fn open(
+    seen: Option<(f32, f32, bool)>,
+    berth: impl FnOnce(&mut Window, &mut App) -> Entity<Berth> + 'static,
+    cx: &mut App,
+) {
+    let (w, h, full) = seen.unwrap_or((1280., 820., false));
+    let (w, h) = chrome::with_frame((w, h));
+    let at = Bounds::centered(None, size(px(w), px(h)), cx);
+    let least = chrome::with_frame((940., 600.));
+    let options = WindowOptions {
+        window_bounds: Some(if full { WindowBounds::Maximized(at) } else { WindowBounds::Windowed(at) }),
+        titlebar: Some(TitlebarOptions { title: Some("berth".into()), ..TitleBar::title_bar_options() }),
+        window_min_size: Some(size(px(least.0), px(least.1))),
+        window_decorations: Some(WindowDecorations::Client),
+        app_id: Some("berth".into()),
+        ..TitleBar::window_options()
+    };
+    let window = cx.open_window(options, move |window, cx| {
+        let view = berth(window, cx);
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        // Closed from the taskbar or by the desktop's key; our own button comes by `close`.
+        window.on_window_should_close(cx, |window, cx| {
+            leaves(window, true, cx);
+            true
+        });
+        let begun = *own::BEGUN.get_or_init(std::time::Instant::now);
+        window.on_next_frame(move |_, _| {
+            let _ = own::FIRST.set(begun.elapsed());
+        });
+        cx.new(|cx| gpui_kit::component::Root::new(view, window, cx))
+    });
+    cx.spawn(async move |cx| {
+        if let Err(e) = window.await {
+            eprintln!("berth could not open its window: {e}");
+            cx.update(|cx| cx.quit());
+        }
+    })
+    .detach();
+}
+
+/// Brings the window to the front, or a new one if there is none.
+fn show(leave: Option<String>, cx: &mut App) {
+    let Some(home) = cx.try_global::<Home>() else { return };
+    let (berth, window) = (home.berth.clone(), home.window);
+    if home.opening || window.is_some_and(|w| w.update(cx, |_, window, _| raise(window, leave.as_deref())).is_ok()) {
+        return;
+    }
+    cx.global_mut::<Home>().opening = true;
+    let seen = berth.read(cx).seen.window;
+    let back = move |window: &mut Window, cx: &mut App| {
+        berth.update(cx, |b, cx| b.comes_back(window, cx));
+        watch(&berth, window, cx);
+        let home = cx.global_mut::<Home>();
+        (home.window, home.opening) = (Some(window.window_handle()), false);
+        if leave.is_some() {
+            window.on_next_frame(move |window, _| raise(window, leave.as_deref()));
+        }
+        berth
+    };
+    open(seen, back, cx);
+}
+
+/// Some panels take the keys when they are clicked: a window that was in front until a moment ago
+/// is still the one that is meant.
+const MOMENT: Duration = Duration::from_millis(400);
+
+/// Notes when the window is no longer the one in front.
+fn watch(berth: &Entity<Berth>, window: &mut Window, cx: &mut App) {
+    berth.update(cx, |_, cx| {
+        cx.observe_window_activation(window, |_, window, cx| {
+            let active = window.is_window_active();
+            if cx.has_global::<Home>() {
+                cx.global_mut::<Home>().left = (!active).then(Instant::now);
+            }
+        })
+        .detach();
+    });
+}
+
+/// Whether a click on the icon puts the window away: it is in front, or was until the click.
+fn in_front(active: bool, left: Option<Duration>) -> bool {
+    active || left.is_some_and(|l| l < MOMENT)
+}
+
+/// A click on the icon.
+fn turn(leave: Option<String>, cx: &mut App) {
+    let Some(home) = cx.try_global::<Home>() else { return };
+    let (berth, window, left) = (home.berth.clone(), home.window, home.left.map(|l| l.elapsed()));
+    let gone = window.and_then(|w| {
+        w.update(cx, |_, window, cx| {
+            let goes = in_front(window.is_window_active(), left);
+            if goes {
+                hide(&berth, window, cx);
+                window.remove_window();
+            }
+            goes
+        })
+        .ok()
+    });
+    if gone != Some(true) {
+        show(leave, cx);
+    }
+}
+
+/// berth goes on in the tray, and its window is about to go.
+fn hide(berth: &Entity<Berth>, window: &mut Window, cx: &mut App) {
+    berth.update(cx, |b, cx| {
+        b.keep_window(window);
+        b.goes_away(cx);
+    });
+    let home = cx.global_mut::<Home>();
+    (home.window, home.left) = (None, None);
+}
+
+/// The window is about to go. Says what becomes of berth.
+fn leaves(window: &mut Window, closed: bool, cx: &mut App) -> Fate {
+    let Some(home) = cx.try_global::<Home>() else { return if closed { Fate::Quit } else { Fate::Minimize } };
+    let (berth, panel) = (home.berth.clone(), home.panel);
+    let fate = fate(closed, berth.read(cx).prefs.tray, panel);
+    match fate {
+        Fate::Tray => hide(&berth, window, cx),
+        Fate::Quit => {
+            berth.update(cx, |b, _| b.keep_window(window));
+            cx.global_mut::<Home>().window = None;
+        }
+        Fate::Minimize => {}
+    }
+    fate
+}
+
+/// The button that closes the window.
+pub fn close(window: &mut Window, cx: &mut App) {
+    leaves(window, true, cx);
+    window.remove_window();
+}
+
+/// The button that puts it away.
+pub fn minimize(window: &mut Window, cx: &mut App) {
+    match leaves(window, false, cx) {
+        Fate::Minimize => window.minimize_window(),
+        _ => window.remove_window(),
+    }
+}
+
+fn quit(cx: &mut App) {
+    let home = cx.global::<Home>();
+    let (berth, window) = (home.berth.clone(), home.window);
+    if let Some(w) = window {
+        let _ = w.update(cx, |_, window, cx| berth.update(cx, |b, _| b.keep_window(window)));
+    }
+    cx.quit();
+}
+
+/// Puts the icon up or takes it away, as the settings say.
+pub fn sync(cx: &mut App) {
+    let Some(home) = cx.try_global::<Home>() else { return };
+    let wanted = home.berth.read(cx).prefs.tray != Tray::Never;
+    if wanted == home.tray.is_some() {
+        return;
+    }
+    let home = cx.global_mut::<Home>();
+    home.panel = false;
+    home.tray = wanted.then(|| crate::tray::put_up(home.name.clone(), home.lines.clone(), home.to.clone()));
+}
+
+/// What the icon says of the computers.
+pub fn tell(lines: Vec<String>, cx: &mut App) {
+    if !cx.has_global::<Home>() {
+        return;
+    }
+    let home = cx.global_mut::<Home>();
+    if home.lines != lines {
+        if let Some(tray) = &home.tray {
+            let _ = tray.send(lines.clone());
+        }
+        home.lines = lines;
+    }
+}
+
+/// Whether the icon is seen. None: it is not known, as in the tests.
+pub fn panel(cx: &App) -> Option<bool> {
+    cx.try_global::<Home>().map(|h| h.panel)
+}
+
+/// Brings the window to the front. Without a leave from what the user has pressed, KDE and GNOME
+/// only mark it in the taskbar, and GPUI has no way to hand one over.
+fn raise(window: &Window, leave: Option<&str>) {
+    if leave.is_none_or(|l| wayland::activate(window, l).is_none()) {
+        window.activate_window();
+    }
+}
+
+/// After BoltTorrent 2.9.2 (`sys/linux.rs`), Copyright 2026 Piwqust, GPL-3.0-or-later.
+mod wayland {
+    use gpui_kit::Window;
+    use raw_window_handle::{HasDisplayHandle as _, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+    use wayland_backend::client::{Backend, ObjectId};
+    use wayland_client::{
+        Connection, Dispatch, Proxy as _, QueueHandle,
+        globals::{GlobalListContents, registry_queue_init},
+        protocol::{wl_registry, wl_surface::WlSurface},
+    };
+    use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::{self, XdgActivationV1};
+
+    struct Nothing;
+
+    impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Nothing {
+        fn event(
+            _: &mut Self,
+            _: &wl_registry::WlRegistry,
+            _: wl_registry::Event,
+            _: &GlobalListContents,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    impl Dispatch<XdgActivationV1, ()> for Nothing {
+        fn event(
+            _: &mut Self,
+            _: &XdgActivationV1,
+            _: xdg_activation_v1::Event,
+            _: &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    /// GPUI's own connection, with a queue of ours beside its own. None: X11, or a desktop
+    /// without this protocol.
+    pub fn activate(window: &Window, leave: &str) -> Option<()> {
+        let RawDisplayHandle::Wayland(display) = window.display_handle().ok()?.as_raw() else { return None };
+        let RawWindowHandle::Wayland(surface) = HasWindowHandle::window_handle(window).ok()?.as_raw() else {
+            return None;
+        };
+        // SAFETY: both belong to a window that is open now, and GPUI keeps its connection for
+        // longer than this call.
+        let (conn, surface) = unsafe {
+            let conn = Connection::from_backend(Backend::from_foreign_display(display.display.as_ptr().cast()));
+            let id = ObjectId::from_ptr(WlSurface::interface(), surface.surface.as_ptr().cast());
+            (conn, id.ok()?)
+        };
+        let surface = WlSurface::from_id(&conn, surface).ok()?;
+        let (globals, queue) = registry_queue_init::<Nothing>(&conn).ok()?;
+        let activation: XdgActivationV1 = globals.bind(&queue.handle(), 1..=1, ()).ok()?;
+        activation.activate(leave.to_owned(), &surface);
+        activation.destroy();
+        conn.flush().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_puts_away_only_what_is_in_front() {
+        let ms = |n| Some(Duration::from_millis(n));
+        assert!(in_front(true, None), "in front");
+        assert!(in_front(false, ms(50)), "until the panel was clicked");
+        assert!(!in_front(false, ms(3000)), "behind another window: it comes to the front");
+        assert!(!in_front(false, None));
+    }
+
+    #[test]
+    fn berth_never_hides_where_nobody_shows_its_icon() {
+        for wanted in [Tray::Never, Tray::Closed, Tray::Both] {
+            assert_eq!(fate(true, wanted, false), Fate::Quit);
+            assert_eq!(fate(false, wanted, false), Fate::Minimize);
+        }
+        assert_eq!([fate(true, Tray::Closed, true), fate(false, Tray::Closed, true)], [Fate::Tray, Fate::Minimize]);
+        assert_eq!([fate(true, Tray::Both, true), fate(false, Tray::Both, true)], [Fate::Tray; 2]);
+        assert_eq!([fate(true, Tray::Never, true), fate(false, Tray::Never, true)], [Fate::Quit, Fate::Minimize]);
+    }
+}

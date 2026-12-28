@@ -1,0 +1,18 @@
+berth
+Copyright 2026 Arun
+
+berth is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version (see LICENSE). It comes WITHOUT ANY WARRANTY.
+
+Parts of the window (named at the top of each file that holds them) come from BoltTorrent 2.9.2
+(https://github.com/Piwqust/BoltTorrent), Copyright 2026 Piwqust, GPL-3.0-or-later, and were
+changed for berth in December 2026. berth is not BoltTorrent, and uses neither its name nor its logo.
+
+Fonts: Archivo, Copyright 2020 The Archivo Project Authors, cut to still weights by tools/cut-fonts.py;
+Commit Mono, Copyright 2023 Commit Mono authors. Both under the SIL Open Font License 1.1
+(assets/fonts/LICENSE.txt).
+Icons: with icons, MIT (assets/icons/LICENSE.txt). chevron-left is their
+chevron-right, mirrored. Berth's own are: laptop, tower, cap-close,
+cap-max, cap-min, cap-restore, play, stop, pause, trash, terminal, folder, lock, more, disk, save and pulse.
+The tray speaks through ksni (Unlicense).

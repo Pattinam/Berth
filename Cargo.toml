@@ -1,0 +1,47 @@
+[package]
+name = "berth"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+repository = "https://github.com/carun/berth"
+description = "Podman containers by project, on this computer and others"
+
+[features]
+# For desktops without Wayland. It needs libxkbcommon-x11-dev to build.
+x11 = ["gpui-kit/x11"]
+
+[dependencies]
+# "profiler" measures the time from a key to its picture, which the settings show under Usage.
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "profiler"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+async-channel = "2"
+toml = "0.9"
+jiff = "0.2"
+libc = "0.2"
+
+[dev-dependencies]
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["test-support"] }
+gpui_renderer_wgpu = { version = "=0.3.0", features = ["test-support"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Our own code quick to build, and the window's machinery quick to run.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# The tray, and coming to the front with the leave of whoever the user pressed. GPUI brings all but the first.
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", features = ["blocking"] }
+raw-window-handle = "0.6"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
