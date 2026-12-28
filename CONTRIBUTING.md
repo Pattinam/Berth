@@ -71,6 +71,8 @@ Each says at its top how it is used.
 - `tools/test-podman.sh` makes a second Podman with containers to break, and takes it away again.
 - `tools/test-computer.sh` makes another computer to reach by SSH, with systemd and units of Quadlet. It is a container.
 - `tools/install.sh` puts berth among your programs.
+- `tools/package.sh` makes the `.deb` and the `.rpm`, in a container with an older Ubuntu. A tag such as `v0.2.0`, the
+  version in `Cargo.toml`, makes a release of them; [packages](https://github.com/carun/packages) takes them from there.
 - `tools/measure.sh` tells the time to the first picture, and processor and memory while idle.
 - `tools/cut-fonts.py` cuts the still fonts out of the variable Archivo.
 - `cargo test --release speed -- --ignored --nocapture` measures how fast keys are answered with a lot on screen.

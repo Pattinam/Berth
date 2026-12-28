@@ -1,0 +1,35 @@
+# What is in the packages, for tools/package.sh.
+name: berth
+arch: amd64
+version: ${VERSION}
+section: utils
+maintainer: Arun <carun@protonmail.com>
+description: |
+  Podman containers by project, on this computer and others.
+  berth shows each project as a stack of boxes with live figures and logs, and
+  starts, stops and cleans up containers, images and volumes, here or through SSH.
+homepage: https://github.com/carun/berth
+license: Apache-2.0
+contents:
+  - src: target/package/build/release/berth
+    dst: /usr/bin/berth
+    file_info: { mode: 0755 }
+  - src: assets/desktop/berth.desktop
+    dst: /usr/share/applications/berth.desktop
+  - src: assets/desktop/berth.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/berth.svg
+  - src: LICENSE
+    dst: /usr/share/doc/berth/LICENSE
+  - src: NOTICE
+    dst: /usr/share/doc/berth/copyright
+  - src: assets/fonts/LICENSE.txt
+    dst: /usr/share/doc/berth/fonts-license.txt
+  - src: assets/icons/LICENSE.txt
+    dst: /usr/share/doc/berth/icons-license.txt
+overrides:
+  deb:
+    depends: [ "libc6 (>= 2.35)", libgcc-s1, libxkbcommon0, libwayland-client0, libvulkan1 ]
+    recommends: [ podman, openssh-client, mesa-vulkan-drivers ]
+  rpm:
+    depends: [ "glibc >= 2.35", libgcc, libxkbcommon, libwayland-client, vulkan-loader ]
+    recommends: [ podman, openssh-clients, mesa-vulkan-drivers ]
