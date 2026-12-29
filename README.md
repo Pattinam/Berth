@@ -36,7 +36,7 @@ It is young, and will change.
 
 ## Install it
 
-For Debian 12, Ubuntu 22.04, Fedora and newer: [packages.arunc.dev](https://packages.arunc.dev) has the few lines for apt
+For Debian 12, Ubuntu 22.04, Fedora and newer: [software.arunc.dev](https://software.arunc.dev) has the few lines for apt
 and dnf, and updates come with the others of your system. The files are also in the
 [releases](https://github.com/pattinam/berth/releases).
 
