@@ -19,7 +19,7 @@ use crate::{
     chrome,
     doing::Of,
     finder::Go,
-    motion,
+    motion::{self, Spot},
     podman::{Container, State, secret},
     quadlet::{self, Unit},
     theme::{MONO, Palette, Words as _, button, key, u},
@@ -403,6 +403,8 @@ impl Berth {
         let site = self.sites.iter().find(|s| s.key == e.key)?;
         let changed = Self::changed_in(e, cx);
         // The files that belong to it can be opened from here, as long as nothing is lost by it.
+        let spot = Spot::default();
+        let ground = motion::glider("unit-files", &spot, p.sel, px(6.), window, cx);
         let files = std::iter::once(&e.unit).chain(e.unit.names(&site.units)).enumerate().map(|(k, of)| {
             let (on, hover, to) = (k == 0, p.sel, of.clone());
             div()
@@ -422,7 +424,7 @@ impl Berth {
                 } else {
                     p.soft
                 })
-                .when(on, |d| d.bg(p.sel))
+                .when(on, |d| d.relative().child(spot.mark()))
                 .when(!on && !changed, |d| {
                     d.hover(move |s| s.bg(hover)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         let key = this.edit.as_ref().map(|e| e.key.clone()).unwrap_or_default();
@@ -454,7 +456,14 @@ impl Berth {
             .border_color(p.line)
             .bg(p.raise)
             .shadow(p.shadow())
-            .child(div().flex_shrink_0().h(u(52.)).row().gap(u(4.)).px(u(14.)).children(files))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .h(u(52.))
+                    .row()
+                    .px(u(14.))
+                    .child(div().relative().row().gap(u(4.)).child(ground).children(files)),
+            )
             .child(
                 div().flex_1().min_h_0().border_t_1().border_b_1().border_color(p.line).child(
                     Textarea::new(&e.text)

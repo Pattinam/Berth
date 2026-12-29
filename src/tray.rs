@@ -7,8 +7,8 @@ use ksni::{Category, Icon, MenuItem, ToolTip, Tray, blocking::TrayMethods as _, 
 
 use crate::home::Asked;
 
-/// berth's mark without its tile, `n` dots wide: as `assets/desktop/berth.svg`, with a quay that is
-/// seen on a dark panel and on a light one.
+/// berth's mark, `n` dots wide: as `assets/desktop/berth.svg`. It has no ground of its own, so that it stands on
+/// the panel's, dark or light, and its quay is seen on both.
 fn mark(n: i32) -> Icon {
     const PARTS: [([f32; 4], [f32; 3]); 5] = [
         ([0., 0., 7., 5.], [208., 134., 32.]),
@@ -69,7 +69,7 @@ impl Tray for Item {
     }
 
     fn title(&self) -> String {
-        "berth".into()
+        "Berth".into()
     }
 
     fn category(&self) -> Category {
@@ -81,7 +81,7 @@ impl Tray for Item {
     }
 
     fn tool_tip(&self) -> ToolTip {
-        ToolTip { title: "berth".into(), description: self.lines.join(", "), ..Default::default() }
+        ToolTip { title: "Berth".into(), description: self.lines.join(", "), ..Default::default() }
     }
 
     fn activate(&mut self, _: i32, _: i32) {
@@ -90,7 +90,7 @@ impl Tray for Item {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let open = StandardItem {
-            label: "Open berth".into(),
+            label: "Open Berth".into(),
             activate: Box::new(|this: &mut Self| this.ask(Asked::Show(ksni::current_xdg_activation_token()))),
             ..Default::default()
         };
@@ -131,7 +131,7 @@ pub fn put_up(id: String, lines: Vec<String>, to: Sender<Asked>) -> mpsc::Sender
     let item = Item { id, lines, to: to.clone(), told: Cell::new(false) };
     let started = thread::Builder::new().name("berth-tray".into()).spawn(move || stand(item, told));
     if let Err(e) = started {
-        eprintln!("berth could not put its icon into the tray: {e}");
+        eprintln!("Berth could not put its icon into the tray: {e}");
         let _ = to.try_send(Asked::Panel(false));
     }
     tell
@@ -144,7 +144,7 @@ fn stand(item: Item, lines: mpsc::Receiver<Vec<String>>) {
     let handle = match item.assume_sni_available(true).spawn() {
         Ok(handle) => handle,
         Err(e) => {
-            eprintln!("berth could not put its icon into the tray: {e}");
+            eprintln!("Berth could not put its icon into the tray: {e}");
             let _ = to.try_send(Asked::Panel(false));
             return;
         }
@@ -180,7 +180,7 @@ mod tests {
                 .collect()
         };
         let line = |text: &str, on| (text.to_owned(), on);
-        assert_eq!(said(&item), [line("Open berth", true), line("---", true), line("Quit", true)]);
+        assert_eq!(said(&item), [line("Open Berth", true), line("---", true), line("Quit", true)]);
         item.lines = vec!["my_server: 2/3".into()];
         assert_eq!(
             said(&item)[1..4],

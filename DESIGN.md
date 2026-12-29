@@ -1,4 +1,4 @@
-# berth: design
+# Berth: design
 
 A desktop app for Podman containers, grouped by project, on this laptop and on another computer.
 Written in Rust (GPUI), and once more in Blood from this same design. **(owner)** marks a decision by the owner.
@@ -7,7 +7,7 @@ Pictures: `design/now/*.png`, taken by the tests from the demo (`cargo test pict
 ## What it does
 - Manages each project as a whole, or any of its containers. (owner)
 - Behaves like BoltTorrent, and brings over its settings, designs and code where they help. (owner) Code comes only from 2.4.1, its last version under Apache 2.0. Credit is in `NOTICE`; its name and logo are never used.
-- berth is public from the start, under Apache 2.0. (owner)
+- Berth is public from the start, under Apache 2.0. (owner)
 - The Rust version is built first, then the same screen in Blood. (owner)
 - Runs on the laptop, and connects to another computer to manage the containers there. (owner)
 - Fast and intuitive: on screen within 0.1 s, every key answered within 16 ms, nothing drawn when nothing changes.
@@ -20,29 +20,29 @@ Pictures: `design/now/*.png`, taken by the tests from the demo (`cargo test pict
 
 ## Behaviour
 - Starting a project lowers its boxes into place as each container really takes up memory, in the order they need each other.
-- A container opens in a drawer on the right. The list stays, and the deck folds into one line.
+- A click on a container, or Enter, opens it in a drawer on the right: its figures, a graph and its logs. The list stays, and the deck folds into one line.
 - Where the deck has no room for every project it slides sideways: by its button, by two fingers, and by itself to the one that is chosen. Nothing is left out in silence. In a low window, as with large text, it folds into its line.
 - Ctrl + and Ctrl - change the size of the text, and everything with it. (owner) Ctrl+F searches what is on screen. The settings open with the cursor in their search, which finds rows of all sections, and they work where they are found. (owner) A hidden secret is found by its name only, never by its value.
 - Berth tells what it uses itself, in the settings under Usage: processor, memory, graphics card, the time from a key to its picture, and how long each Podman takes to answer. No other tool is needed for it. (owner) What cannot be known is said to be so, and is never shown as 0.
-- Only one berth runs at a time, and a second start shows the first. (owner) Closed or minimised by its own buttons it goes into the tray (owner), where it keeps its links and reads nothing that only a window shows. A click on the icon brings the window to the front, and puts it away if it is there already (owner). Where no panel shows a tray icon it closes and minimises as other programs do, for there would be no way back.
+- Only one Berth runs at a time, and a second start shows the first. (owner) Closed or minimised by its own buttons it goes into the tray (owner), where it keeps its links and reads nothing that only a window shows. A click on the icon brings the window to the front, and puts it away if it is there already (owner). Where no panel shows a tray icon it closes and minimises as other programs do, for there would be no way back.
 - Dragging across a graph shows the logs of that stretch of time.
-- Ctrl+P finds everything and runs every command. h j k l and the arrows move. Everything has a key.
+- Ctrl+P finds everything and runs every command. h j k l and the arrows move. Everything has a key, and `?` shows them all. (owner)
 - The app must never feel slow, as the film of the mock-up did. (owner) Movements take 0.1 to 0.2 s, nothing waits for one, and leaving is quicker than arriving. Live figures do not glide. Reduced motion is respected.
-- The ground under the chosen computer, page or setting glides to the next one. (owner)
-- Ctrl Q ends berth, tray and all; Alt F4 only closes the window. (owner)
+- The ground under the chosen one of several side by side glides to the next one, and everywhere alike: computers, pages, choices in the settings, graphs, times, tabs, logs. (owner)
+- Ctrl Q ends Berth, tray and all; Alt F4 only closes the window. (owner)
 - Stopping can be undone by starting again. Deleting asks first, and there is no "delete all" for volumes.
 - Secrets in settings stay hidden until asked for, and are hidden again with the next container.
 - Questions are answered with y, n or a click, and Enter does nothing: it is pressed too easily.
 - On the disk pages, what any container has is locked, also when it is stopped. All images without a name can be chosen at once, volumes cannot. A volume whose name or image speaks of a database says so.
 - `n` is always the next step to the newest: it looks, then fetches, then makes anew. Fetching disturbs nobody and asks nothing. Making anew always asks, says who runs an older image and what is lost, and never opens its question by itself: a key pressed at that moment would answer it.
-- berth asks a registry only when told to. Docker Hub counts each question as a download, and those are limited.
-- A container is made anew only by what made it: compose, or systemd for Quadlet's. berth does not guess the command of one that was started by hand, and says so.
-- What belongs to systemd is started and stopped by systemd: stopped by Podman, it would come straight back. It stays in the list while it is stopped, as its unit file still says what it is. If others stop along with it, berth names them, and U starts them all again.
-- A unit's file is never deleted by berth, and its container cannot be: it goes when it stops.
+- Berth asks a registry only when told to. Docker Hub counts each question as a download, and those are limited.
+- A container is made anew only by what made it: compose, or systemd for Quadlet's. Berth does not guess the command of one that was started by hand, and says so.
+- What belongs to systemd is started and stopped by systemd: stopped by Podman, it would come straight back. It stays in the list while it is stopped, as its unit file still says what it is. If others stop along with it, Berth names them, and U starts them all again.
+- A unit's file is never deleted by Berth, and its container cannot be: it goes when it stops.
 - A changed unit file is checked by Quadlet, as a copy beside all the others, before it is saved: one broken file would take every unit away. Saving restarts nothing, and offers to. If the file was changed elsewhere meanwhile, it is not overwritten. Esc has to be pressed twice to lose what was typed. While it is changed its secrets are visible.
 - What cannot be compared is said to be unknown, never "the newest". An image that was loaded from a file has other numbers than the registry's, and shows as older until it is fetched once.
-- Podman knows no "last used" for images and volumes, so berth shows when they were made. It shows no files inside a container: that is what the shell is for.
-- Graphs begin when berth does. Podman keeps no past, so a time when berth was closed is a gap, not a line.
+- Podman knows no "last used" for images and volumes, so Berth shows when they were made. It shows no files inside a container: that is what the shell is for.
+- Graphs begin when Berth does. Podman keeps no past, so a time when Berth was closed is a gap, not a line.
 - If Podman fails to tidy up but the container has stopped, it has stopped. A failure is told in plain words, with a way to its logs.
 
 ## Machines

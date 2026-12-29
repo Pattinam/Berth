@@ -123,7 +123,7 @@ fn open(
     let least = chrome::with_frame((940., 600.));
     let options = WindowOptions {
         window_bounds: Some(if full { WindowBounds::Maximized(at) } else { WindowBounds::Windowed(at) }),
-        titlebar: Some(TitlebarOptions { title: Some("berth".into()), ..TitleBar::title_bar_options() }),
+        titlebar: Some(TitlebarOptions { title: Some("Berth".into()), ..TitleBar::title_bar_options() }),
         window_min_size: Some(size(px(least.0), px(least.1))),
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some("berth".into()),
@@ -146,7 +146,7 @@ fn open(
     });
     cx.spawn(async move |cx| {
         if let Err(e) = window.await {
-            eprintln!("berth could not open its window: {e}");
+            eprintln!("Berth could not open its window: {e}");
             cx.update(|cx| cx.quit());
         }
     })

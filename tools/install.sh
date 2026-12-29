@@ -27,5 +27,5 @@ install -Dm644 "$here/assets/desktop/berth.svg" "$icon"
 # With its whole path, for a menu may not look into ~/.local/bin.
 install -d "$(dirname "$entry")"
 sed "s|^Exec=berth$|Exec=\"$bin\"|" "$here/assets/desktop/berth.desktop" > "$entry"
-echo "berth is in $bin, and in your menu."
+echo "Berth is in $bin, and in your menu."
 case :$PATH: in *":$prefix/bin:"*) ;; *) echo "$prefix/bin is not in your PATH, so a terminal does not find it by name." ;; esac

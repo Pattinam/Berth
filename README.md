@@ -1,21 +1,21 @@
-# berth
+# Berth
 
 A fast desktop app for [Podman](https://podman.io) containers, grouped by project, on this computer and on others
 you reach by SSH.
 
-![berth with three projects: each is a stack of boxes, one box for every 32 MB of memory](design/now/1-projects.png)
+![Berth with three projects: each is a stack of boxes, one box for every 32 MB of memory](design/now/1-projects.png)
 
 Each project is a stack on the deck, and one box is 32 MB of memory. Solid runs, striped is starting or stopping,
 outlined is stopped. Below are the project's containers, with processor, memory, address and logs, all live.
 
 - **Start, stop and restart** a project or one container. Containers start in the order they need each other, and each
-  row says what it waits for. If one fails, berth says why.
+  row says what it waits for. If one fails, Berth says why.
 - **Stays in the tray** when its window is closed or minimised, with the links up. A click on the icon brings it back at
   once, and another puts it away. There is only
-  one berth at a time: a second start shows the first. Settings, Appearance says when; `Ctrl Q` ends it.
-- **See what berth itself uses**, in the settings under Usage: processor, memory, graphics card, and how quickly it
+  one Berth at a time: a second start shows the first. Settings, Appearance says when; `Ctrl Q` ends it.
+- **See what Berth itself uses**, in the settings under Usage: processor, memory, graphics card, and how quickly it
   and each Podman answer.
-- **Open a container** for its figures as a graph, its logs and its settings. Drag across the graph to see the logs of
+- **Open a container** with a click or `Enter` for its figures as a graph, its logs and its settings. Drag across the graph to see the logs of
   that stretch of time. Secrets stay hidden until you ask.
 - **A shell** in a container opens in your own terminal.
 - **Images and volumes**: what they take, whose they are, and what can go. What any container has, even a stopped one,
@@ -52,7 +52,7 @@ and dnf, and updates come with the others of your system. The files are also in 
     cargo run --release               # your own containers
     tools/install.sh                  # into ~/.local, with an entry in the menu; --remove takes it away
 
-On Wayland the taskbar finds berth's icon only once it is installed.
+On Wayland the taskbar finds Berth's icon only once it is installed.
 
 It needs Linux with Wayland, a recent stable Rust (it is made with 1.100), and the usual headers. On Debian and
 Ubuntu: `sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev`.
@@ -68,11 +68,11 @@ Settings, then Computers (or `~/.config/berth/settings.toml`):
     ssh = "attic"      # as you type it after ssh
     connect = true     # at the start; without it, when you choose it
 
-berth uses the SSH keys and settings you have, and opens no port.
+Berth uses the SSH keys and settings you have, and opens no port.
 
 ## Where things are kept
 
-Settings in `~/.config/berth/settings.toml`. What berth has seen (colours, folders, the last use of memory) in
+Settings in `~/.config/berth/settings.toml`. What Berth has seen (colours, folders, the last use of memory) in
 `~/.local/state/berth`. Copies of volumes in `~/berth-copies`, by computer; `podman volume import` puts one back.
 
 ## Keys
@@ -102,13 +102,14 @@ Settings in `~/.config/berth/settings.toml`. What berth has seen (colours, folde
 | `Ctrl P` | find anything, run any command |
 | `Ctrl +` `Ctrl -` | larger or smaller text, `Ctrl 0` for the usual size |
 | `Ctrl ,` | settings |
-| `Ctrl W` or `Alt F4`, `Ctrl Q` | close the window (berth stays in the tray), end berth |
+| `?` | all the keys |
+| `Ctrl W` or `Alt F4`, `Ctrl Q` | close the window (Berth stays in the tray), end Berth |
 
 ## The rest
 
-berth exists once more in [Blood](https://blood-lang.org): [berth-blood](https://github.com/pattinam/berth-blood).
+Berth exists once more in [Blood](https://blood-lang.org): [berth-blood](https://github.com/pattinam/berth-blood).
 
 `DESIGN.md` says how it should look and behave, `CONTRIBUTING.md` how to work on it, `tools/` holds the scripts.
 
-berth is free software under the Apache License 2.0. Parts of its window come from
+Berth is free software under the Apache License 2.0. Parts of its window come from
 [BoltTorrent](https://github.com/Piwqust/BoltTorrent) 2.4.1 by Piwqust; `NOTICE` names everyone's work.

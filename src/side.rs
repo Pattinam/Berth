@@ -141,7 +141,7 @@ impl Berth {
                         .col()
                         .gap(u(3.))
                         .child(div().text_color(p.warn).font_weight(FontWeight::SEMIBOLD).child("Not connected"))
-                        .child(div().text_color(p.soft).child(format!("{why}. berth keeps trying."))),
+                        .child(div().text_color(p.soft).child(format!("{why}. Berth keeps trying."))),
                 )
             })
             .child(

@@ -12,8 +12,9 @@ use gpui_kit::{
 use crate::{
     act::{Phase, What},
     app::{Berth, Link, Pane, TRACE},
-    bar::glyph,
+    bar::{chip, chips, glyph},
     doing::Of,
+    motion::Spot,
     podman::{Container, State},
     prefs::Rows,
     theme::{self, Palette, Words as _, button, icon, u},
@@ -80,7 +81,7 @@ impl Berth {
     }
 
     /// The chosen project in a panel so wide.
-    pub fn project(&mut self, wide: f32, p: &Palette, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn project(&mut self, wide: f32, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let panel = div().flex_1().min_w_0().bg(p.panel).rounded(px(12.)).overflow_hidden().col();
         let site = self.site();
         let Some((at, q)) = site.at().map(|i| (i, &site.projects[i])) else {
@@ -88,7 +89,7 @@ impl Berth {
                 Link::Up => {
                     ("No containers".to_owned(), "What you start with Podman shows up here by itself.".to_owned())
                 }
-                Link::Lost(why) => (format!("{} is not connected", site.name()), format!("{why}. berth keeps trying.")),
+                Link::Lost(why) => (format!("{} is not connected", site.name()), format!("{why}. Berth keeps trying.")),
                 _ => (format!("Connecting to {}", site.name()), String::new()),
             };
             return panel
@@ -267,7 +268,7 @@ impl Berth {
                 .child(div().id("beside").flex_1().min_h_0().overflow_y_scroll().child(table.h_auto()).children(more))
                 .into_any_element();
         }
-        let logs = self.logs(at, p, cx);
+        let logs = self.logs(at, p, window, cx);
         panel.child(head).child(names).child(table).child(logs).into_any_element()
     }
 
@@ -318,11 +319,13 @@ impl Berth {
             .when(on, |d| d.bg(if keys { p.sel } else { p.hover() }))
             .when(!on, |d| d.hover(move |s| s.bg(hover)))
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                this.choose_box(&id, cx);
-                if e.click_count() == 2 {
+                // As it opens the rows move up, and the second click of a double one would meet another.
+                if e.click_count() < 2 {
+                    this.choose_box(&id, cx);
                     this.open_box(cx);
                 }
             }))
+            .test_support()
             .child(div().w(u(26.)).flex_shrink_0().child(glyph(site.state(c), of.colour, p)))
             .child(naming.pr(u(14.)))
             .child(
@@ -461,33 +464,22 @@ impl Berth {
         .into_any_element()
     }
 
-    fn logs(&self, at: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn logs(&self, at: usize, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let site = self.site();
-        let chip = |id: SharedString, text: SharedString, on: bool| {
-            let ink = p.ink;
-            div()
-                .id(id)
-                .flex_shrink_0()
-                .px(u(9.))
-                .py(u(3.))
-                .rounded(px(6.))
-                .text(12.5)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if on { p.ink } else { p.soft })
-                .when(on, |d| d.bg(p.sel))
-                .when(!on, |d| d.hover(move |s| s.text_color(ink)))
-                .child(text)
-        };
-        let mut chips = vec![
-            chip("logs-all".into(), "All".into(), self.only.is_none())
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_only(None, cx)))
-                .into_any_element(),
-        ];
-        for (i, name) in site.shorts[at].iter().enumerate() {
-            chips.push(
-                chip(SharedString::from(format!("logs-{i}")), name.clone(), self.only == Some(i))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_only(Some(i), cx)))
-                    .into_any_element(),
+        let spot = Spot::default();
+        // Another project has a row of its own: nothing glides over from the last one.
+        let mut row = chips(&format!("logs-{}", site.projects[at].name), 4., &spot, p, window, cx);
+        let all = std::iter::once((None, "All".into()))
+            .chain(site.shorts[at].iter().cloned().enumerate().map(|(i, n)| (Some(i), n)));
+        for (who, name) in all {
+            let id = who.map_or("logs-all".into(), |i| format!("logs-{i}"));
+            row = row.child(
+                chip(id, name, self.only == who, Some(&spot), p, window, cx)
+                    .px(u(9.))
+                    .py(u(3.))
+                    .text(12.5)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_only(who, cx)))
+                    .test_support(),
             );
         }
         div()
@@ -504,7 +496,7 @@ impl Berth {
                     .gap(u(12.))
                     .px(u(22.))
                     .child(div().flex_shrink_0().text(14.).font_weight(FontWeight::SEMIBOLD).child("Logs"))
-                    .child(div().id("log-chips").rest().row().gap(u(4.)).overflow_x_scroll().children(chips))
+                    .child(div().id("log-chips").rest().row().overflow_x_scroll().child(row))
                     .child(
                         div()
                             .flex_shrink_0()

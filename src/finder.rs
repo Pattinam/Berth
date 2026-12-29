@@ -312,7 +312,11 @@ impl Berth {
             }
         }
         for s in Section::ALL {
-            let key = (s == Section::Appearance).then_some("Ctrl ,");
+            let key = match s {
+                Section::Appearance => Some("Ctrl ,"),
+                Section::Keys => Some("?"),
+                _ => None,
+            };
             add(&format!("Settings: {}", s.name()), s.sign(), key, Go::Settings(s));
         }
         add("Search the settings", "search", None, Go::SearchSettings);
@@ -320,7 +324,7 @@ impl Berth {
         add("Smaller text", "type", Some("Ctrl -"), Go::Text(-1));
         add("Text of the usual size", "type", Some("Ctrl 0"), Go::Text(0));
         add("Close the window", "cap-close", Some("Ctrl W"), Go::CloseWindow);
-        add("Quit berth", "x", Some("Ctrl Q"), Go::Quit);
+        add("Quit Berth", "x", Some("Ctrl Q"), Go::Quit);
         // What can be done with every project and container is offered only to who asks for it.
         if typed.is_empty() {
             if let Some(q) = self.site().current() {

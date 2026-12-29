@@ -286,6 +286,42 @@ fn a_container_opens_beside_the_list_and_the_keys_go_on() {
 }
 
 #[test]
+fn a_click_opens_a_container() {
+    let mut d = Desk::new();
+    d.click("box-bakery-web-1");
+    assert_eq!(d.with(|b, _, _| (b.drawer, b.only, b.pane)), (true, Some(2), Pane::Boxes));
+    d.click("box-bakery-mongodb-1");
+    assert_eq!(d.with(|b, _, _| (b.drawer, b.only)), (true, Some(1)), "the open one makes way");
+    d.click("open-close");
+    assert_eq!(d.with(|b, _, _| (b.drawer, b.only)), (false, None));
+}
+
+#[test]
+fn a_question_mark_shows_the_keys() {
+    let mut d = Desk::new();
+    d.press("?");
+    assert_eq!(d.with(|b, _, _| b.settings), Some(Section::Keys));
+    d.press("escape");
+    assert_eq!(d.with(|b, _, _| b.settings), None);
+    // While something is written, or a question or a sheet is open, it is a letter like any other.
+    d.press("ctrl-f ?");
+    assert_eq!(d.with(|b, _, _| b.settings), None);
+    d.press("escape escape h d ?");
+    assert!(d.with(|b, _, _| b.ask.is_some() && b.settings.is_none()));
+    d.press("n b enter ?");
+    assert!(d.with(|b, _, _| b.sheet() && b.settings.is_none()));
+}
+
+#[test]
+fn whose_logs_are_shown_is_chosen_in_their_row() {
+    let mut d = Desk::new();
+    d.click("logs-2");
+    assert_eq!(d.with(|b, _, _| b.only), Some(2));
+    d.click("logs-all");
+    assert_eq!(d.with(|b, _, _| b.only), None);
+}
+
+#[test]
 fn a_stretch_of_the_graph_chooses_the_lines() {
     let mut d = Desk::new();
     d.press("l j j enter");

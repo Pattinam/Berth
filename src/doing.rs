@@ -503,7 +503,7 @@ impl Berth {
 
     fn outside(&mut self, folder: Option<&str>, command: &[String], cx: &mut Context<Self>) {
         if self.still {
-            return self.say("The demo opens nothing outside berth".into(), String::new(), false, None, cx);
+            return self.say("The demo opens nothing outside Berth".into(), String::new(), false, None, cx);
         }
         if let Err(e) = away::in_terminal(&self.prefs.terminal, folder.map(std::path::Path::new), command) {
             self.say("The terminal did not open".into(), e.to_string(), true, None, cx);
@@ -524,7 +524,7 @@ impl Berth {
 
     pub fn open_folder(&mut self, folder: &str, cx: &mut Context<Self>) {
         if self.still {
-            return self.say("The demo opens nothing outside berth".into(), String::new(), false, None, cx);
+            return self.say("The demo opens nothing outside Berth".into(), String::new(), false, None, cx);
         }
         if let Err(e) = away::open_folder(folder) {
             self.say("The folder did not open".into(), e.to_string(), true, None, cx);

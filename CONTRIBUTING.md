@@ -1,4 +1,4 @@
-# Working on berth
+# Working on Berth
 
 Thank you for looking. Read `DESIGN.md` first: it is short, and holds the decisions.
 
@@ -9,14 +9,14 @@ Thank you for looking. Read `DESIGN.md` first: it is short, and holds the decisi
 | `podman/` | asks Podman over its socket, tells it what to do, and reads the answers |
 | `projects.rs` | which container belongs to which project |
 | `machine.rs` | one computer: its socket or SSH tunnel, and the threads that listen. It tells `News` |
-| `app.rs` | what berth knows, and what each key and each piece of news does |
+| `app.rs` | what Berth knows, and what each key and each piece of news does |
 | `act.rs` | starts, stops and deletes containers, in the order they need each other |
 | `stores.rs` | reads images and volumes, deletes them, saves copies |
 | `away.rs` | opens a terminal or a folder |
 | `doing.rs` | what is asked before something is done, how far it is, and what is said afterwards |
 | `bar.rs` `side.rs` `project.rs` `drawer.rs` `shelf.rs` `finder.rs` `settings.rs` | what is on screen |
-| `own.rs` | what berth itself uses, read from `/proc/self`, and how quickly it answers |
-| `home.rs` `tray.rs` `single.rs` | the window coming and going, the icon in the tray, and only one berth at a time |
+| `own.rs` | what Berth itself uses, read from `/proc/self`, and how quickly it answers |
+| `home.rs` `tray.rs` `single.rs` | the window coming and going, the icon in the tray, and only one Berth at a time |
 | `deck.rs` | how boxes are laid out and drawn |
 | `motion.rs` `theme.rs` `chrome.rs` | movement, colours and letters, the window's frame |
 | `demo.rs` | two invented computers, for `--demo`, the tests and the pictures |
@@ -67,10 +67,10 @@ Each says at its top how it is used.
 
 - `tools/desktop.sh` runs a program in a private desktop that is not on your screen, and takes a picture of it.
 - `tools/press.py` presses keys and moves the mouse in that desktop (`--press`), as a person would.
-- `tools/tray.py` is a tray for that desktop: it clicks berth's icon and chooses from its menu.
+- `tools/tray.py` is a tray for that desktop: it clicks Berth's icon and chooses from its menu.
 - `tools/test-podman.sh` makes a second Podman with containers to break, and takes it away again.
 - `tools/test-computer.sh` makes another computer to reach by SSH, with systemd and units of Quadlet. It is a container.
-- `tools/install.sh` puts berth among your programs.
+- `tools/install.sh` puts Berth among your programs.
 - `tools/package.sh` makes the `.deb` and the `.rpm`, in a container with an older Ubuntu. A tag such as `v0.2.0`, the
   version in `Cargo.toml`, makes a release of them; [packages](https://github.com/pattinam/packages) takes them from there.
 - `tools/measure.sh` tells the time to the first picture, and processor and memory while idle.

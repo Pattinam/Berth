@@ -215,7 +215,7 @@ impl Glide {
 /// The filled ground under the chosen one of several buttons side by side. It is the first child of their row,
 /// so that it is painted under them, and the row has to be `relative`. When another one is chosen it glides there.
 pub fn glider(
-    id: &'static str,
+    id: &str,
     spot: &Spot,
     ground: Hsla,
     radius: Pixels,

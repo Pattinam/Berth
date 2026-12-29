@@ -511,7 +511,7 @@ pub fn save(computer: &str, u: &Unit, text: &str) -> io::Result<Option<String>> 
     match code {
         0 => Ok(first(&said).map(|l| plainly(l, &u.file))),
         3 => no("The file is not there any more".into()),
-        4 => no("Someone else has changed the file since berth read it. Close this and open it again".into()),
+        4 => no("Someone else has changed the file since Berth read it. Close this and open it again".into()),
         5 => no("Quadlet is not on that computer, so the file could not be checked".into()),
         7 => no(first(&said).map_or("Quadlet cannot read it".into(), |l| plainly(l, &u.file))),
         8 => no(format!("The file could not be written: {why}")),
