@@ -51,7 +51,7 @@ fn start_in(folder: &Path, name: &str, leave: Option<&str>, patience: Duration) 
             return Start::Second;
         }
         if Instant::now() > until {
-            eprintln!("berth runs already, but does not answer.");
+            eprintln!("Berth runs already, but does not answer.");
             return Start::Second;
         }
         std::thread::sleep(Duration::from_millis(30));

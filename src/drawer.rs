@@ -12,8 +12,9 @@ use gpui_kit::{
 use crate::{
     act::What,
     app::{Berth, Graph, Point, Tab},
+    bar::{chip, chips},
     doing::Of,
-    motion,
+    motion::{self, Spot},
     podman::{self, Details, State},
     theme::{Palette, Words as _, button, icon, key, u},
     words,
@@ -167,27 +168,11 @@ impl Berth {
             .child(figure("Received", last.map(|l| words::rate(l.came))))
             .child(figure("Sent", last.map(|l| words::rate(l.went))));
 
-        let chip = |id: SharedString, text: SharedString, on: bool| {
-            let ink = p.ink;
-            div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(text.clone())
-                .aria_selected(on)
-                .flex_shrink_0()
-                .px(u(10.))
-                .py(u(4.))
-                .rounded(px(6.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if on { p.ink } else { p.soft })
-                .when(on, |d| d.bg(p.sel))
-                .when(!on, |d| d.hover(move |s| s.text_color(ink)))
-                .child(text)
-        };
-        let mut picks = div().flex_shrink_0().row().gap(u(2.)).pl(u(12.)).pr(u(16.));
+        let spot = Spot::default();
+        let mut graphs = chips("graphs", 2., &spot, p, window, cx);
         for (g, name) in [(Graph::Processor, "Processor"), (Graph::Memory, "Memory"), (Graph::Network, "Network")] {
-            picks = picks.child(
-                chip(format!("graph-{name}").into(), name.into(), self.graph == g)
+            graphs = graphs.child(
+                chip(format!("graph-{name}"), name, self.graph == g, Some(&spot), p, window, cx)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.graph = g;
                         cx.notify();
@@ -195,11 +180,12 @@ impl Berth {
                     .test_support(),
             );
         }
-        picks = picks.child(div().flex_1());
+        let spot = Spot::default();
+        let mut ranges = chips("ranges", 2., &spot, p, window, cx);
         let times = if wide > 460. { ["5 min", "15 min", "1 hour"] } else { ["5 m", "15 m", "1 h"] };
         for (m, name) in [5, 15, 60].into_iter().zip(times) {
-            picks = picks.child(
-                chip(format!("range-{m}").into(), name.into(), self.range == m)
+            ranges = ranges.child(
+                chip(format!("range-{m}"), name, self.range == m, Some(&spot), p, window, cx)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.range = m;
                         cx.notify();
@@ -207,12 +193,26 @@ impl Berth {
                     .test_support(),
             );
         }
+        let picks = div().flex_shrink_0().row().pl(u(12.)).pr(u(16.)).child(graphs).child(div().flex_1()).child(ranges);
         let graph = self.graph_of(&c.id, number, p, cx);
 
         let tab = self.tab_on();
-        let mut tabs = vec![(Tab::Logs, "Logs"), (Tab::Settings, "Settings")];
+        let mut all = vec![(Tab::Logs, "Logs"), (Tab::Settings, "Settings")];
         if site.unit_of(&c).is_some() {
-            tabs.push((Tab::Unit, "Unit"));
+            all.push((Tab::Unit, "Unit"));
+        }
+        let spot = Spot::default();
+        let mut tabs = chips("tabs", 4., &spot, p, window, cx);
+        for (t, name) in all {
+            tabs = tabs.child(
+                chip(format!("tab-{name}"), name, tab == t, Some(&spot), p, window, cx)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.tab = t;
+                        this.open_scroll.scroll_to_bottom();
+                        cx.notify();
+                    }))
+                    .test_support(),
+            );
         }
         let tabs = div()
             .flex_shrink_0()
@@ -223,19 +223,11 @@ impl Berth {
             .pr(u(22.))
             .border_t_1()
             .border_color(p.line)
-            .children(tabs.into_iter().map(|(t, name)| {
-                chip(format!("tab-{name}").into(), name.into(), tab == t)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.tab = t;
-                        this.open_scroll.scroll_to_bottom();
-                        cx.notify();
-                    }))
-                    .test_support()
-            }))
+            .child(tabs)
             .when_some(self.span.filter(|_| tab == Tab::Logs), |d, (a, b)| {
                 let time = |ms| self.clock_of(ms);
                 d.child(
-                    chip("span-end".into(), format!("{} to {}", time(a), time(b)).into(), true)
+                    chip("span-end", format!("{} to {}", time(a), time(b)), true, None, p, window, cx)
                         .row()
                         .gap(u(6.))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_span(None, cx)))
@@ -247,14 +239,17 @@ impl Berth {
             .when(tab != Tab::Logs, |d| {
                 d.child(
                     chip(
-                        "reveal".into(),
+                        "reveal",
                         match (self.reveal.is_empty(), wide > 460.) {
                             (_, false) => "Secrets",
                             (true, _) => "Show secrets",
                             (false, _) => "Hide secrets",
-                        }
-                        .into(),
+                        },
                         false,
+                        None,
+                        p,
+                        window,
+                        cx,
                     )
                     .row()
                     .gap(u(7.))
@@ -265,7 +260,7 @@ impl Berth {
             })
             .when(tab == Tab::Unit, |d| {
                 d.child(
-                    chip("unit-edit".into(), "Edit".into(), false)
+                    chip("unit-edit", "Edit", false, None, p, window, cx)
                         .row()
                         .gap(u(7.))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.edit_unit(window, cx)))
@@ -456,7 +451,7 @@ impl Berth {
                         .cover()
                         .middle()
                         .text_color(p.faint)
-                        .child("The graph begins when berth looks at a running container"),
+                        .child("The graph begins when Berth looks at a running container"),
                 )
             })
             .when_some(highest, |d, words| {

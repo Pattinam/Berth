@@ -316,7 +316,7 @@ impl There {
             return Err(unreachable(host, &String::from_utf8_lossy(&out.stderr)));
         }
         Self::read(&String::from_utf8_lossy(&out.stdout))
-            .ok_or_else(|| std::io::Error::other(format!("{host} gave an answer berth does not know")))
+            .ok_or_else(|| std::io::Error::other(format!("{host} gave an answer Berth does not know")))
     }
 
     fn read(said: &str) -> Option<There> {
@@ -479,8 +479,8 @@ impl Logs {
                 // Podman can not follow every kind of log. What was written until now it has all the same.
                 let Err(why) = ask(true) else { return };
                 let more = match ask(false) {
-                    Ok(()) => "berth shows no new lines here: ",
-                    Err(_) => "berth can not read this log: ",
+                    Ok(()) => "Berth shows no new lines here: ",
+                    Err(_) => "Berth can not read this log: ",
                 };
                 let gone = why.to_string().contains("no such container");
                 if !gone && !lock(&closers).over {
@@ -553,7 +553,7 @@ mod tests {
         let logs = Logs::follow(&socket, &ids, 5, move |i, said| to.send((i, said.text)).unwrap());
         let mut all: Vec<_> = (0..3).map(|_| from.recv_timeout(Duration::from_secs(5)).unwrap()).collect();
         all.sort();
-        assert!(all[0].1.starts_with("berth shows no new lines here: ") && all[0].1.contains("journal"), "{all:?}");
+        assert!(all[0].1.starts_with("Berth shows no new lines here: ") && all[0].1.contains("journal"), "{all:?}");
         assert_eq!(all[1..], [(0, "kiln is ready".into()), (1, "fan is ready".into())]);
         drop(logs);
     }

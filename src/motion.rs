@@ -178,7 +178,7 @@ impl Spot {
 /// The ground under the chosen one of several side by side: it glides from one to the next. The
 /// first child of their row, which has to be `relative`.
 pub fn glider(
-    id: &'static str,
+    id: &str,
     spot: &Spot,
     ground: Hsla,
     radius: Pixels,

@@ -417,7 +417,7 @@ impl Berth {
             ),
             Way::Units(_) => format!("{who} {runs}. systemd starts them again with the newer. {lost}"),
             _ => {
-                let more = "berth does not know the command they were made with. Delete them and run it again.";
+                let more = "Berth does not know the command they were made with. Delete them and run it again.";
                 return self.say(format!("{who} {runs}"), more.into(), false, None, cx);
             }
         };

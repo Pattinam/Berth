@@ -93,6 +93,46 @@ pub fn segment(
         .child(text)
 }
 
+/// One of several words side by side: a graph, a tab, whose logs. The ground under the chosen one is the
+/// row's `motion::glider`, as with `segment`. Without a `spot` it is alone, and has a ground of its own.
+pub fn chip(
+    id: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    on: bool,
+    spot: Option<&Spot>,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<gpui_kit::Div> {
+    let (id, text) = (id.into(), text.into());
+    let v = motion::fade(window, cx, id.clone(), on, motion::TOGGLE);
+    let lit = p.ink;
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(text.clone())
+        .aria_selected(on)
+        .flex_shrink_0()
+        .px(u(10.))
+        .py(u(4.))
+        .rounded(px(6.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme::mix(p.ink, p.soft, v))
+        .whitespace_nowrap()
+        .when(on, |d| match spot {
+            Some(s) => d.relative().child(s.mark()),
+            None => d.bg(p.sel),
+        })
+        .when(!on, |d| d.hover(move |s| s.text_color(lit)))
+        .child(text)
+}
+
+/// The row of such chips, with the ground that glides under them.
+pub fn chips(id: &str, gap: f32, spot: &Spot, p: &Palette, window: &mut Window, cx: &mut App) -> gpui_kit::Div {
+    let ground = motion::glider(id, spot, p.sel, px(6.), window, cx);
+    div().relative().flex_shrink_0().row().gap(u(gap)).child(ground)
+}
+
 impl Berth {
     pub fn bar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let at = self.at;
@@ -179,7 +219,7 @@ impl Berth {
                     .gap(u(9.))
                     .flex_shrink_0()
                     .child(mark(p))
-                    .child(div().font_family(theme::WIDE).font_weight(FontWeight::BOLD).text(18.).child("berth")),
+                    .child(div().font_family(theme::WIDE).font_weight(FontWeight::BOLD).text(18.).child("Berth")),
             )
             .child(machines)
             .child(div().relative().row().gap(u(2.)).child(under).children(pages))
@@ -285,7 +325,7 @@ impl Berth {
         // About as wide as these letters are; the longest words that may come to stand there.
         let words_of = |q: &crate::projects::Project| {
             let over = q.name.chars().count() as f32 * 8.2 + 8. + 52.;
-            over.max(if q.live() { 100. } else { 60. })
+            over.max(if q.live() { 100. } else { 76. })
         };
         let piles: Vec<Pile> = site
             .projects
@@ -321,17 +361,15 @@ impl Berth {
                 })
                 .collect();
             let (used, up, n) = (site.used(q), q.up(), q.boxes.len());
-            let last: u64 = q.boxes.iter().filter_map(|c| site.uses.get(&c.id)).map(|u| u.boxed).sum();
             let above = match (q.live(), used) {
                 (false, _) => "stopped".into(),
                 (true, 0) => String::new(),
                 (true, m) => words::memory(m),
             };
-            let under = match (q.live(), last) {
-                (false, 0) => String::new(),
-                (false, m) => format!("last used {}", words::memory(m)),
-                _ if up == n => format!("all {n} running"),
-                _ => format!("{up} of {n} running"),
+            let under = match q.live() {
+                false => format!("all {n} down"),
+                true if up == n => format!("all {n} running"),
+                true => format!("{up} of {n} running"),
             };
             let (name, ids) = (q.name.clone(), q.boxes.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
             let (x, wide, its) = (st.x - slid.at, plan.wide, st.room);

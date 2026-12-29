@@ -83,7 +83,8 @@ actions!(
         No,
         Larger,
         Smaller,
-        UsualSize
+        UsualSize,
+        Shortcuts
     ]
 );
 
@@ -126,6 +127,7 @@ pub fn keys(cx: &mut App) {
         KeyBinding::new("a", Get, k),
         KeyBinding::new("e", EditUnit, k),
         KeyBinding::new("b", Build, k),
+        KeyBinding::new("?", Shortcuts, k),
         KeyBinding::new("ctrl-s", Save, all),
         // In a sheet these leave the field, and are not written into it.
         KeyBinding::new("ctrl-enter", Submit, all),
@@ -166,7 +168,7 @@ pub fn keys(cx: &mut App) {
 }
 
 /// The keys as Settings lists them.
-pub const KEYS: [(&str, &[&str]); 34] = [
+pub const KEYS: [(&str, &[&str]); 35] = [
     ("Move up and down", &["J", "K"]),
     ("Projects, containers", &["H", "L"]),
     ("First, last", &["G G", "Shift G"]),
@@ -175,7 +177,7 @@ pub const KEYS: [(&str, &[&str]); 34] = [
     ("Pause it, or let it go on", &["P"]),
     ("Delete it, after a question", &["D"]),
     ("Everything that can be done with it", &["."]),
-    ("Undo, while berth offers it", &["U"]),
+    ("Undo, while Berth offers it", &["U"]),
     ("Open the container", &["Enter"]),
     ("Its logs, its settings, its unit", &["Tab"]),
     ("Show what is secret in its settings", &["V"]),
@@ -198,6 +200,7 @@ pub const KEYS: [(&str, &[&str]); 34] = [
     ("Larger or smaller text", &["Ctrl +", "Ctrl -"]),
     ("Text of the usual size", &["Ctrl 0"]),
     ("Settings", &["Ctrl ,"]),
+    ("All these keys", &["?"]),
     ("Close what is open", &["Esc"]),
     ("Close the window", &["Ctrl W"]),
     ("Quit", &["Ctrl Q"]),
@@ -1759,6 +1762,11 @@ impl Render for Berth {
                 match this.settings {
                     Some(_) => this.close_settings(window, cx),
                     None => this.open_settings(this.settings_last, window, cx),
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Shortcuts, window, cx| {
+                if !this.sheet() {
+                    this.open_settings(Section::Keys, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &Search, window, cx| this.search(window, cx)))

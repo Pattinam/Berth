@@ -6,7 +6,7 @@ section: utils
 maintainer: Arun <carun@protonmail.com>
 description: |
   Podman containers by project, on this computer and others.
-  berth shows each project as a stack of boxes with live figures and logs, and
+  Berth shows each project as a stack of boxes with live figures and logs, and
   starts, stops and cleans up containers, images and volumes, here or through SSH.
 homepage: https://github.com/pattinam/berth
 license: GPL-3.0-or-later

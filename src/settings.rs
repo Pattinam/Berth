@@ -61,8 +61,8 @@ impl Section {
     fn about(self) -> &'static str {
         match self {
             Section::Appearance => "Themes, text size, rows and movement",
-            Section::Reading => "How often berth looks, and how much it shows",
-            Section::Usage => "What berth itself needs, and how quickly it answers",
+            Section::Reading => "How often Berth looks, and how much it shows",
+            Section::Usage => "What Berth itself needs, and how quickly it answers",
             Section::Computers => "Where your containers run",
             Section::Keys => "Everything can be done from the keyboard",
             Section::About => "Version, licence and thanks",
@@ -303,9 +303,9 @@ impl Berth {
                     line(
                         "Stay in the tray when",
                         if nobody {
-                            "Nothing on this desktop shows a tray now, so closing ends berth"
+                            "Nothing on this desktop shows a tray now, so closing ends Berth"
                         } else {
-                            "The links stay up, and berth is back at once. Ctrl Q ends it"
+                            "The links stay up, and Berth is back at once. Ctrl Q ends it"
                         },
                         "tray icon background minimize minimise close quit hide window",
                         kept,
@@ -375,11 +375,11 @@ impl Berth {
                     ),
                 ],
             ),
-            part("Outside berth", vec![line("Shells open in", where_to, "terminal console", terminal, p)]),
+            part("Outside Berth", vec![line("Shells open in", where_to, "terminal console", terminal, p)]),
         ]
     }
 
-    /// What berth itself uses.
+    /// What Berth itself uses.
     fn usage(&mut self, p: &Palette, window: &mut Window) -> Vec<Part> {
         self.own.measure(window);
         let own = &self.own;
@@ -543,7 +543,7 @@ impl Berth {
             ),
             line(
                 "Processor time",
-                "All that berth has used since it was started",
+                "All that Berth has used since it was started",
                 "cpu uptime",
                 say(or(look.map(|l| format!("{} in {}", words::spent(l.cpu), words::long(up.as_secs() as i64))))),
                 p,
@@ -571,7 +571,7 @@ impl Berth {
             Part {
                 title: "In detail",
                 rows: deep,
-                under: "While this page is open berth reads and draws it anew every second, and that is in the \
+                under: "While this page is open Berth reads and draws it anew every second, and that is in the \
                         figures too. The lines show the last five minutes at most.",
             },
         ]
@@ -675,7 +675,7 @@ impl Berth {
         vec![Part {
             title: "Your computers",
             rows: list,
-            under: "berth reaches another computer through SSH with the key you already have, and opens no port on it. \
+            under: "Berth reaches another computer through SSH with the key you already have, and opens no port on it. \
                     It needs Podman's socket there: systemctl --user enable --now podman.socket",
         }]
     }
@@ -705,7 +705,7 @@ impl Berth {
             Row::new(format!("{name} {text}"), is)
         };
         vec![part("", vec![
-            say("berth", format!("Version {}, in Rust.", env!("CARGO_PKG_VERSION"))),
+            say("Berth", format!("Version {}, in Rust.", env!("CARGO_PKG_VERSION"))),
             say("Licence", "GNU General Public License, version 3 or later. It comes without any warranty.".into()),
             say("Thanks", "To BoltTorrent by Piwqust (GPL), for its movement, window frame, themes and settings; to GPUI by Zed Industries and GPUI Kit by Longbridge (Apache); to the with icons set (MIT); and to Archivo and Commit Mono (Open Font License).".into()),
         ])]

@@ -32,7 +32,7 @@ impl ksni::Tray for Sign {
     }
 
     fn title(&self) -> String {
-        "berth".into()
+        "Berth".into()
     }
 
     fn icon_pixmap(&self) -> Vec<Icon> {
@@ -40,7 +40,7 @@ impl ksni::Tray for Sign {
     }
 
     fn tool_tip(&self) -> ToolTip {
-        ToolTip { title: "berth".into(), description: self.lines.join(", "), ..ToolTip::default() }
+        ToolTip { title: "Berth".into(), description: self.lines.join(", "), ..ToolTip::default() }
     }
 
     fn activate(&mut self, _: i32, _: i32) {
@@ -57,7 +57,7 @@ impl ksni::Tray for Sign {
                 ..StandardItem::default()
             })
         };
-        let mut all = vec![item("Open berth", true, Sign::show), Item::Separator];
+        let mut all = vec![item("Open Berth", true, Sign::show), Item::Separator];
         if !self.lines.is_empty() {
             all.extend(self.lines.iter().map(|l| item(l, false, |_| {})));
             all.push(Item::Separator);
@@ -90,8 +90,8 @@ impl Sign {
     }
 }
 
-/// berth's mark without its tile, `n` dots wide: as `assets/desktop/berth.svg`, with a quay that is
-/// seen on a dark panel and on a light one.
+/// berth's mark, `n` dots wide: as `assets/desktop/berth.svg`. It has no ground of its own, so that it stands on
+/// the panel's, dark or light, and its quay is seen on both.
 fn mark(n: i32) -> Icon {
     const PARTS: [([f32; 4], [f32; 3]); 5] = [
         ([0., 0., 7., 5.], [208., 134., 32.]),
