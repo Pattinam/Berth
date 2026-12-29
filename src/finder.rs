@@ -51,6 +51,14 @@ pub enum Go {
     Get,
     Fetch(String),
     FetchNewer(usize),
+    /// The sheet for a new container from an image.
+    Run(usize, String),
+    /// Opens the box to choose what to build from.
+    AskBuild,
+    /// The sheet to build from a file.
+    BuildFrom(usize, String),
+    ShowBuild,
+    StopBuild,
     StopFetching,
     Details(usize, String),
     /// The file of a container's unit, to be changed.
@@ -74,6 +82,14 @@ pub struct Item {
     pub go: Go,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Writes {
+    /// The name of an image.
+    Image,
+    /// The file to build one from.
+    Recipe,
+}
+
 #[derive(Clone, Copy)]
 pub enum Sign {
     Icon(&'static str),
@@ -86,8 +102,8 @@ pub struct Finder {
     pub at: usize,
     /// Only these are offered: what can be done with one thing.
     only: Option<Vec<Item>>,
-    /// An image's name is written in it.
-    get: bool,
+    /// Something is written in it, and not only searched.
+    writes: Option<Writes>,
     scroll: ScrollHandle,
     _sub: Subscription,
 }
@@ -271,6 +287,17 @@ impl Berth {
             add(name, sign, Some(key), Go::Page(page));
         }
         add("Get an image", "arrow-down", Some("A"), Go::Get);
+        if let Page::Store(Kind::Images) = self.page
+            && let Some(name) = &self.image_at
+        {
+            let shown = crate::words::short_id(tidy(name));
+            add(&format!("Run {shown}"), "play", Some("R"), Go::Run(self.at, name.clone()));
+        }
+        add("Build an image", "hammer", Some("B"), Go::AskBuild);
+        if self.build.as_ref().is_some_and(|b| b.going) {
+            add("Show the build", "hammer", None, Go::ShowBuild);
+            add("Stop the build", "x", None, Go::StopBuild);
+        }
         if self.fetch.is_some() {
             add("Stop fetching images", "x", None, Go::StopFetching);
         }
@@ -309,6 +336,13 @@ impl Berth {
                     x
                 }))
             };
+            if let Some(Ok(stores)) = &s.stores {
+                let names = stores.images.iter().flat_map(|i| &i.names);
+                let one = |n: &String| {
+                    item(format!("Run {}", tidy(n)), "a new container", "play", None, Go::Run(i, n.clone()))
+                };
+                add(names.map(one).collect());
+            }
             for (q, shorts) in s.projects.iter().zip(&s.shorts) {
                 add(self.of_project(i, &q.name, false));
                 // Alone, it is called as its project is.
@@ -391,17 +425,63 @@ impl Berth {
     }
 
     pub fn open_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.find(None, false, "A project, a container or a command".into(), window, cx);
+        self.image_at = self.shelf(Kind::Images, cx).get(self.shelf_at).map(|r| r.names[0].clone());
+        self.find(None, None, "A project, a container or a command".into(), window, cx);
     }
 
     fn offer(&mut self, items: Vec<Item>, words: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.find(Some(items), false, words, window, cx);
+        self.find(Some(items), None, words, window, cx);
     }
 
     /// The box to write an image's name in.
     pub fn open_get(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_finder(window, cx);
-        self.find(Some(Vec::new()), true, "Name of an image, such as nginx:1.29".into(), window, cx);
+        let words = "Name of an image, such as nginx:1.29".into();
+        self.find(Some(Vec::new()), Some(Writes::Image), words, window, cx);
+    }
+
+    /// The box to choose a Containerfile in, or to write where it is.
+    pub fn open_recipes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_finder(window, cx);
+        self.look_for_recipes(self.at);
+        let words = "A Containerfile or a folder to build from".into();
+        self.find(Some(Vec::new()), Some(Writes::Recipe), words, window, cx);
+    }
+
+    /// The files that answer to what was written, and the path that was.
+    fn buildable(&self, typed: &str) -> Vec<Item> {
+        let s = self.site();
+        let typed = typed.trim();
+        let one = |r: &crate::build_image::Recipe| {
+            let name = r.image();
+            let name = name.strip_suffix(":latest").unwrap_or(&name);
+            item(format!("Build {name}"), s.tilde(&r.path), "hammer", None, Go::BuildFrom(self.at, r.path.clone()))
+        };
+        let words = typed.to_lowercase();
+        let known = s.recipes.as_deref().unwrap_or_default();
+        let fits = |r: &&crate::build_image::Recipe| {
+            let path = s.tilde(&r.path).to_lowercase();
+            words.split_whitespace().all(|w| path.contains(w))
+        };
+        let mut all: Vec<&crate::build_image::Recipe> = known.iter().filter(fits).collect();
+        // Those of a project first, and of the rest the ones that lie least deep.
+        let folders = self.seen.folders.get(&s.key);
+        let of_project = |r: &crate::build_image::Recipe| {
+            folders.is_some_and(|f| f.values().any(|f| std::path::Path::new(&r.path).starts_with(f)))
+        };
+        all.sort_by_key(|r| (!of_project(r), r.path.matches('/').count(), r.path.clone()));
+        let mut out: Vec<Item> = all.into_iter().take(40).map(one).collect();
+        let path = s.whole(typed);
+        if path.len() > 1 && path.starts_with('/') && !known.iter().any(|r| r.path == path) {
+            let file = path
+                .rsplit('/')
+                .next()
+                .is_some_and(|f| f.to_lowercase().contains("containerfile") || f.to_lowercase().contains("dockerfile"));
+            // Of a folder Podman takes the file that has the usual name.
+            let path = if file || path.ends_with('/') { path } else { format!("{path}/") };
+            out.push(one(&crate::build_image::Recipe { path }));
+        }
+        out
     }
 
     /// The image that was written, and those that are here and called so.
@@ -426,16 +506,25 @@ impl Berth {
 
     /// What is answered to what was typed.
     fn found(&self, typed: &str) -> Vec<Item> {
-        if self.finder.as_ref().is_some_and(|f| f.get) {
-            return self.gettable(typed);
+        match self.finder.as_ref().and_then(|f| f.writes) {
+            Some(Writes::Image) => return self.gettable(typed),
+            Some(Writes::Recipe) => return self.buildable(typed),
+            None => {}
         }
         let Some(only) = self.finder.as_ref().and_then(|f| f.only.as_ref()) else { return self.answers(typed) };
         let typed = typed.trim().to_lowercase();
         only.iter().filter(|i| rank(&i.name, &i.more, &typed).is_some()).cloned().collect()
     }
 
-    fn find(&mut self, only: Option<Vec<Item>>, get: bool, words: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.finder.is_some() || self.ask.is_some() || self.edit.is_some() {
+    fn find(
+        &mut self,
+        only: Option<Vec<Item>>,
+        writes: Option<Writes>,
+        words: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.finder.is_some() || self.ask.is_some() || self.sheet() {
             return;
         }
         let text = cx.new(|cx| InputState::new(window, cx).placeholder(words));
@@ -457,15 +546,21 @@ impl Berth {
             }
             _ => {}
         });
-        let items = if get { self.gettable("") } else { only.clone().unwrap_or_else(|| self.answers("")) };
-        self.finder = Some(Finder { text, items, at: 0, only, get, scroll: ScrollHandle::new(), _sub: sub });
+        let items = match writes {
+            Some(Writes::Image) => self.gettable(""),
+            Some(Writes::Recipe) => self.buildable(""),
+            None => only.clone().unwrap_or_else(|| self.answers("")),
+        };
+        self.finder = Some(Finder { text, items, at: 0, only, writes, scroll: ScrollHandle::new(), _sub: sub });
         cx.notify();
     }
 
-    /// Someone may be writing an image's name already: those that are here are offered too.
+    /// Someone may be writing already: what came meanwhile is offered too.
     pub fn images_came(&mut self, cx: &mut Context<Self>) {
-        let Some(typed) = self.finder.as_ref().filter(|f| f.get).map(|f| f.text.read(cx).value()) else { return };
-        let items = self.gettable(&typed);
+        let Some(typed) = self.finder.as_ref().filter(|f| f.writes.is_some()).map(|f| f.text.read(cx).value()) else {
+            return;
+        };
+        let items = self.found(&typed);
         if let Some(f) = &mut self.finder {
             f.at = if f.at < items.len() { f.at } else { 0 };
             f.items = items;
@@ -535,6 +630,17 @@ impl Berth {
                 }
             }
             Go::StopFetching => self.stop_fetching(cx),
+            Go::Run(i, image) => {
+                self.go_to(i, cx);
+                self.open_run(i, &image, window, cx);
+            }
+            Go::AskBuild => self.open_recipes(window, cx),
+            Go::BuildFrom(i, path) => {
+                self.go_to(i, cx);
+                self.open_build(i, &path, window, cx);
+            }
+            Go::ShowBuild => self.show_build(window, cx),
+            Go::StopBuild => self.stop_build(cx),
             Go::Unit(i, id) => {
                 self.go_to(i, cx);
                 self.choose_box(&id, cx);
@@ -641,7 +747,12 @@ impl Berth {
             .track_scroll(&f.scroll)
             .children(rows)
             .when(f.items.is_empty(), |d| {
-                let words = if f.get { "This is not the name of an image" } else { "Nothing has that name" };
+                let words = match f.writes {
+                    Some(Writes::Image) => "This is not the name of an image",
+                    Some(Writes::Recipe) if self.site().recipes_reading => "Looking through your folders",
+                    Some(Writes::Recipe) => "No Containerfile is called so. Write where it is, from / or ~",
+                    None => "Nothing has that name",
+                };
                 d.child(div().px(u(12.)).py(u(9.)).text_color(p.soft).child(words))
             });
         let card = div()

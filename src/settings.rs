@@ -397,7 +397,8 @@ impl Berth {
             let past = steps(&own.past, now - known, now, 150, of);
             let mut run: Vec<f32> = past.into_iter().rev().skip_while(Option::is_none).map_while(|v| v).collect();
             run.reverse();
-            let (n, unit) = value.split_once(' ').map_or((value.clone(), String::new()), |(a, b)| (a.into(), b.into()));
+            let (n, unit) =
+                value.rsplit_once(' ').map_or((value.clone(), String::new()), |(a, b)| (a.into(), b.into()));
             div()
                 .flex_1()
                 .min_w_0()

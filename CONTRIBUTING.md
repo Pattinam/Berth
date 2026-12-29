@@ -38,13 +38,13 @@ pictures again and look at them:
 
 If it starts, stops or deletes something, try it on containers made for that, in a Podman of their own:
 
-    tools/test-podman.sh cargo test real -- --ignored
+    tools/test-podman.sh cargo test real -- --ignored --skip real_computer
     tools/test-podman.sh tools/desktop.sh --own-home --socket '$BERTH_TEST_SOCKET' --press 'key:s wait:3' \
         /tmp/berth.png target/release/berth
 
 What has to do with systemd, or goes through SSH, is tried on a computer of its own, which is a container:
 
-    tools/test-computer.sh cargo test real_units -- --ignored
+    tools/test-computer.sh cargo test real_computer -- --ignored
     tools/test-computer.sh tools/desktop.sh --computer attic --press 'key:m wait:2 key:l key:s wait:3' \
         /tmp/berth.png target/release/berth
 

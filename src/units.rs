@@ -266,7 +266,7 @@ impl Berth {
 
     /// E: the file of the chosen container's unit, to be changed.
     pub fn edit_unit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page != Page::Projects || self.edit.is_some() || self.finder.is_some() || self.ask.is_some() {
+        if self.page != Page::Projects || self.sheet() || self.finder.is_some() || self.ask.is_some() {
             return;
         }
         let Some(unit) = self.chosen_unit().cloned() else {

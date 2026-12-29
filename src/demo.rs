@@ -12,11 +12,13 @@ use gpui_kit::{Context, Task};
 use crate::{
     act::{Phase, Step, What},
     app::{Berth, Point, Wire},
+    build_image::Recipe,
     machine::News,
     podman::{Container, Details, Disk, Health, Image, Mount, Port, Room, Said, Sample, State, Volume},
     prefs::Computer,
     pull::{Far, Fetched, Looked, Word},
     quadlet::{Kind as Makes, Now, Unit},
+    run_image::{self, Wants},
     stores::{Kind, Stores},
 };
 
@@ -227,6 +229,55 @@ pub fn details(c: &Container) -> Details {
     }
 }
 
+/// What an image of the demo says of itself.
+pub fn wants(image: &str) -> Wants {
+    let (ports, places): (&[u16], &[&str]) = match () {
+        () if image.contains("postgres") => (&[5432], &["/var/lib/postgresql/data"]),
+        () if image.contains("mongo") => (&[27017], &["/data/configdb", "/data/db"]),
+        () if image.contains("nginx") || image.contains("caddy") => (&[80], &[]),
+        () if image.starts_with("localhost/bakery") => (&[8000], &[]),
+        () => (&[], &[]),
+    };
+    let places = places.iter().map(|p| (*p).to_owned()).collect();
+    Wants { ports: ports.iter().map(|p| (*p, false)).collect(), places }
+}
+
+/// The files to build from, on computers that do not exist.
+pub fn recipes(key: &str) -> Vec<Recipe> {
+    let all: &[&str] = if key.is_empty() {
+        &[
+            "bakery/Containerfile",
+            "bakery/docs.Containerfile",
+            "greenhouse/Dockerfile",
+            "observatory/camera/Containerfile",
+        ]
+    } else {
+        &["library/Containerfile"]
+    };
+    let root = if key.is_empty() { "/home/you/src" } else { "/home/you" };
+    all.iter().map(|p| Recipe { path: format!("{root}/{p}") }).collect()
+}
+
+/// What a build of the demo says.
+pub const BUILDS: [&str; 16] = [
+    "[1/2] STEP 1/4: FROM docker.io/library/node:22 AS build",
+    "[1/2] STEP 2/4: WORKDIR /src",
+    "--> Using cache 3f0a2c6d91be",
+    "[1/2] STEP 3/4: COPY . .",
+    "[1/2] STEP 4/4: RUN npm ci && npm run build",
+    "added 214 packages in 6s",
+    "vite v8.1.0 building for production...",
+    "transforming (611) src/ovens/timer.ts",
+    "dist/index.html                 1.42 kB",
+    "dist/assets/bakery.js         182.06 kB",
+    "built in 2.31s",
+    "[2/2] STEP 1/3: FROM docker.io/library/nginx:1.29",
+    "[2/2] STEP 2/3: COPY --from=build /src/dist /usr/share/nginx/html",
+    "[2/2] STEP 3/3: EXPOSE 8000",
+    "[2/2] COMMIT",
+    "Successfully tagged",
+];
+
 /// What lies on the disks of computers that do not exist.
 pub fn stores(key: &str) -> Stores {
     let now = jiff::Timestamp::now().as_second();
@@ -374,6 +425,7 @@ impl Berth {
     fn demo_listing(&self, key: &str) -> News {
         let now = jiff::Timestamp::now().as_second();
         let News::Listing { mut all, empty } = listing(key, false, now) else { unreachable!() };
+        all.extend(self.demo_new.iter().filter(|(k, _)| k == key).map(|(_, c)| c.clone()));
         all.retain(|c| !self.demo_gone.contains(&c.id));
         for c in &mut all {
             if let Some(image) = self.demo_images.get(&c.id) {
@@ -589,6 +641,93 @@ impl Berth {
         let news = self.demo_listing(&key);
         self.hear(vec![Wire::News(key, news)], cx);
         self.say(format!("{project} runs the newest images"), String::new(), false, None, cx);
+    }
+
+    /// What `run_image::run` does, with a container that does not exist.
+    pub fn demo_container(
+        &mut self,
+        i: usize,
+        plan: &run_image::Plan,
+        cx: &mut Context<Self>,
+    ) -> Result<String, String> {
+        let s = &self.sites[i];
+        let mut boxes = s.projects.iter().flat_map(|p| &p.boxes);
+        let name = if plan.name.is_empty() { "kind_baker" } else { plan.name.as_str() };
+        if boxes.clone().any(|c| c.name == name) {
+            return Err("another container has that name".into());
+        }
+        let has = |n: u16| move |c: &&Container| c.up() && c.ports.iter().any(|p| p.host == n);
+        if let Some(p) = plan.ports.iter().find(|p| boxes.any(|c| has(p.host)(&c))) {
+            return Err(format!("port {} is taken by another program", p.host));
+        }
+        let (id, key, now) = (format!("new/{name}"), s.key.clone(), jiff::Timestamp::now().as_second());
+        let port = |p: &run_image::Port| Port { host: p.host, inside: p.inside, tcp: !p.udp, open: p.open() };
+        let made = Container {
+            id: id.clone(),
+            name: name.into(),
+            image: plan.image.clone(),
+            image_id: s.newest.get(&plan.image).cloned().unwrap_or_else(|| image_id(&plan.image)),
+            state: State::Running,
+            health: Health::None,
+            started: now,
+            ended: 0,
+            exit: 0,
+            ports: plan.ports.iter().map(port).collect(),
+            networks: Vec::new(),
+            pod: String::new(),
+            project: None,
+            folder: None,
+            service: None,
+            files: Vec::new(),
+            unit: None,
+        };
+        self.demo_new.push((key.clone(), made));
+        let news = self.demo_listing(&key);
+        self.hear(vec![Wire::News(key, news)], cx);
+        Ok(id)
+    }
+
+    /// What `build_image::build` does, with an image that does not exist.
+    pub fn demo_build(&mut self, nth: u64, cx: &mut Context<Self>) {
+        let pace = self.demo_pace;
+        let end = move |this: &mut Self, cx: &mut Context<Self>| {
+            let Some((key, plan)) = this.building_now(nth) else { return };
+            let (key, image) = (key.to_owned(), plan.image.clone());
+            let Some(s) = this.sites.iter_mut().find(|s| s.key == key) else { return };
+            let Ok(s) = s.stores.get_or_insert_with(|| Ok(stores(&key))) else { return };
+            for old in &mut s.images {
+                old.names.retain(|n| *n != image);
+            }
+            s.images.push(Image {
+                id: image_id(&format!("{image}, build {nth}")),
+                names: vec![image],
+                size: 205 << 20,
+                made: jiff::Timestamp::now().as_second(),
+                used: 0,
+                digests: Vec::new(),
+            });
+            let images = s.images.clone();
+            this.hear(vec![Wire::Built(nth, Ok(Some(images)))], cx);
+        };
+        if pace.is_zero() {
+            let all = BUILDS.map(str::to_owned).to_vec();
+            self.hear(vec![Wire::Building(nth, all)], cx);
+            return end(self, cx);
+        }
+        cx.spawn(async move |this, cx| {
+            for line in BUILDS {
+                let on = this.update(cx, |this, cx| {
+                    this.hear(vec![Wire::Building(nth, vec![line.to_owned()])], cx);
+                    this.building_now(nth).is_some()
+                });
+                if !matches!(on, Ok(true)) {
+                    return;
+                }
+                cx.background_executor().timer(pace / 3).await;
+            }
+            let _ = this.update(cx, end);
+        })
+        .detach();
     }
 
     pub fn demo_delete(&mut self, kind: Kind, names: &[String]) {

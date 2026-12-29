@@ -329,7 +329,8 @@ impl Berth {
         let n = self.notice.clone()?;
         let hover = p.sel;
         // Over the card that tells of images, if it is there.
-        let above = self.over_foot() + if self.fetch.is_some() { 66. } else { 0. };
+        let cards = usize::from(self.fetch.is_some()) + usize::from(self.building_apart());
+        let above = self.over_foot() + cards as f32 * crate::fetch::CARD;
         let offer = n.offer.map(|(text, go)| {
             div()
                 .id("notice-offer")

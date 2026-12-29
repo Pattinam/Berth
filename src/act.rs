@@ -370,8 +370,9 @@ pub fn plainly(said: &str) -> String {
     let low = said.to_lowercase();
     if low.contains("address already in use") || low.contains("port is already allocated") {
         let port = said
-            .split(|c: char| !c.is_ascii_digit() && c != ':')
-            .filter_map(|w| w.trim_end_matches(':').rsplit_once(':'))
+            // `127.0.0.1:8080:`, and from pasta `127.0.0.1/8080:`.
+            .split(|c: char| !c.is_ascii_digit() && !matches!(c, ':' | '/'))
+            .filter_map(|w| w.trim_end_matches(':').rsplit_once([':', '/']))
             .rfind(|(_, p)| p.parse::<u16>().is_ok_and(|p| p > 0))
             .map_or("", |(_, p)| p);
         return if port.is_empty() {
@@ -379,6 +380,20 @@ pub fn plainly(said: &str) -> String {
         } else {
             format!("port {port} is taken by another program")
         };
+    }
+    if low.contains("permission denied") && low.contains(" port ") {
+        return "ports under 1024 are kept for the system: take a higher one".into();
+    }
+    if low.contains("name is already in use") {
+        return "another container has that name".into();
+    }
+    if let Some(folder) = said.split_once("statfs ").and_then(|(_, r)| r.split_once(": no such file")) {
+        return format!("there is no folder {}", folder.0);
+    }
+    if low.contains("executable file not found")
+        && let Some(program) = said.split_once("exec: \"").and_then(|(_, r)| r.split_once('"'))
+    {
+        return format!("{} is no program in the image", program.0);
     }
     if low.contains("--follow") && low.contains("journald") {
         return "Podman follows a log in the journal only when its events go there too".into();
@@ -436,7 +451,7 @@ mod tests {
         assert!(plainly(&"ē ".repeat(500)).chars().count() <= 220);
     }
 
-    /// `tools/test-podman.sh cargo test real -- --ignored`
+    /// `tools/test-podman.sh cargo test real -- --ignored --skip real_computer`
     #[test]
     #[ignore = "needs the Podman of tools/test-podman.sh"]
     fn a_real_project_starts_in_order_and_stops_in_reverse() {
