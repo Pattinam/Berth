@@ -51,7 +51,7 @@ Pictures: `design/now/*.png`, taken by the tests from the demo (`cargo test pict
 
 ## The same in Blood
 The Rust version goes on, and the Blood version does what it does. (owner) It lives in
-[berth-blood](https://github.com/carun/berth-blood), whose `DESIGN.md` compares the two.
+[berth-blood](https://github.com/pattinam/berth-blood), whose `DESIGN.md` compares the two.
 
 ## Projects
 By the compose label; without one, containers that share a network of their own; otherwise alone.

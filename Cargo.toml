@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
-repository = "https://github.com/carun/berth"
+repository = "https://github.com/pattinam/berth"
 description = "Podman containers by project, on this computer and others"
 
 [features]
