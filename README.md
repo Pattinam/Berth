@@ -34,7 +34,13 @@ There is no button that deletes all volumes.
 
 It is young, and will change.
 
-## Try it
+## Install it
+
+For Debian 12, Ubuntu 22.04, Fedora and newer: [packages.arunc.dev](https://packages.arunc.dev) has the few lines for apt
+and dnf, and updates come with the others of your system. The files are also in the
+[releases](https://github.com/pattinam/berth/releases).
+
+## Try it from the source
 
     git clone https://github.com/pattinam/berth && cd berth
     cargo run --release -- --demo     # two invented computers: try everything, nothing is real
