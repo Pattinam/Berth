@@ -36,7 +36,7 @@ It is young, and will change.
 
 ## Try it
 
-    git clone https://github.com/carun/berth && cd berth
+    git clone https://github.com/pattinam/berth && cd berth
     cargo run --release -- --demo     # two invented computers: try everything, nothing is real
     cargo run --release               # your own containers
     tools/install.sh                  # into ~/.local, with an entry in the menu; --remove takes it away
@@ -94,7 +94,7 @@ Settings in `~/.config/berth/settings.toml`. What berth has seen (colours, folde
 
 ## The rest
 
-berth exists once more in [Blood](https://blood-lang.org): [berth-blood](https://github.com/carun/berth-blood).
+berth exists once more in [Blood](https://blood-lang.org): [berth-blood](https://github.com/pattinam/berth-blood).
 
 `DESIGN.md` says how it should look and behave, `CONTRIBUTING.md` how to work on it, `tools/` holds the scripts.
 

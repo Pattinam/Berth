@@ -1,4 +1,4 @@
-# A tag such as v0.2.0 becomes a release with the packages. carun/packages takes them from there into the
+# A tag such as v0.2.0 becomes a release with the packages. pattinam/packages takes them from there into the
 # repositories for apt and dnf, and checks by the attestation that they were made here.
 name: release
 on:
