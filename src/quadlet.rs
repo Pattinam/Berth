@@ -277,13 +277,13 @@ names=$(systemctl --user list-unit-files --type=service --state=generated --no-l
 [ -z "$names" ] || systemctl --user show --timestamp=unix -p Id,SourcePath,ActiveState,ExecMainStatus,InactiveEnterTimestamp,InactiveExitTimestamp,ActiveEnterTimestamp,NeedDaemonReload -- $names
 "#;
 
-/// Asks a computer; empty: this one. What it said, or why not.
-fn ask(computer: &str, script: &str, args: &[&str], give: &str) -> io::Result<(i32, Vec<u8>, String)> {
+/// A shell with a script, on a computer; empty: this one.
+pub fn shell(computer: &str, script: &str, args: &[&str]) -> Command {
     let script = format!(": \"${{XDG_RUNTIME_DIR:=/run/user/$(id -u)}}\"; export XDG_RUNTIME_DIR LC_ALL=C\n{script}");
     debug_assert!(!script.contains(r"\\") && !script.contains(r"\'"));
     let mut words = vec!["sh".to_owned(), "-c".into(), script, "berth".into()];
     words.extend(args.iter().map(|a| (*a).to_owned()));
-    let mut c = if computer.is_empty() {
+    if computer.is_empty() {
         let mut c = Command::new(&words[0]);
         c.args(&words[1..]);
         c
@@ -291,7 +291,12 @@ fn ask(computer: &str, script: &str, args: &[&str], give: &str) -> io::Result<(i
         let mut c = crate::machine::ssh();
         c.args(["--", computer]).arg(words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" "));
         c
-    };
+    }
+}
+
+/// Asks a computer; empty: this one. What it said, or why not.
+pub fn ask(computer: &str, script: &str, args: &[&str], give: &str) -> io::Result<(i32, Vec<u8>, String)> {
+    let mut c = shell(computer, script, args);
     let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     if let Some(mut to) = child.stdin.take() {
         // One that does not want it all has its reasons, and tells them.
@@ -644,10 +649,10 @@ pub mod tests {
         );
     }
 
-    /// `tools/test-computer.sh cargo test real_units -- --ignored`
+    /// `tools/test-computer.sh cargo test real_computer -- --ignored`
     #[test]
     #[ignore = "needs the computer of tools/test-computer.sh"]
-    fn real_units_start_stop_and_are_changed() {
+    fn real_computer_has_units_that_start_stop_and_change() {
         let computer = std::env::var("BERTH_TEST_COMPUTER").expect("tools/test-computer.sh");
         let one = |file: &str| read(&computer).unwrap().into_iter().find(|u| u.file == file).unwrap();
         let list = |all: &[&str]| all.iter().map(|u| (*u).to_owned()).collect::<Vec<_>>();

@@ -534,6 +534,157 @@ fn an_image_is_fetched_by_its_name() {
 }
 
 #[test]
+fn an_image_is_run() {
+    let mut d = Desk::new();
+    let said = |d: &mut Desk| d.with(|b, _, _| b.notice.clone().map(|n| n.text).unwrap_or_default());
+    let trouble = |d: &mut Desk| d.with(|b, _, _| b.run.as_ref().unwrap().trouble.clone().unwrap_or_default());
+    let fields = |d: &mut Desk| {
+        d.with(|b, _, cx| {
+            let r = b.run.as_ref().unwrap();
+            let lines = [&r.ports, &r.places, &r.vars].map(|t| t.read(cx).value().to_string());
+            (r.name.read(cx).value().to_string(), lines)
+        })
+    };
+    let choose = |d: &mut Desk, name: &str| {
+        d.with(|b, _, cx| {
+            b.shelf_at = b.shelf(Kind::Images, cx).iter().position(|r| r.names.contains(&name.to_owned())).unwrap();
+        });
+    };
+    d.press("2");
+    choose(&mut d, "docker.io/library/mongo:9.0");
+    d.press("r");
+    // The name and the port of the one that runs are not taken again, and its port is not opened to all.
+    let (name, [ports, places, _]) = fields(&mut d);
+    assert_eq!((name.as_str(), ports.as_str()), ("mongo", "127.0.0.1:27018:27017"));
+    assert_eq!(places, "mongo-configdb:/data/configdb\nmongo-db:/data/db");
+    // Letters are written, Tab goes on to the next field, and nothing of the list's happens.
+    d.press("end 2 tab");
+    d.act(|w, cx| w.press("ctrl-a", cx));
+    d.act(|w, cx| w.input("27017:27017", cx));
+    d.press("tab tab");
+    d.act(|w, cx| w.input("TZ", cx));
+    d.press("ctrl-enter");
+    assert_eq!(trouble(&mut d), "Line 1 of the variables: write it as NAME=value");
+    d.act(|w, cx| w.input("=UTC", cx));
+    assert_eq!(trouble(&mut d), "", "it may be right now");
+    d.press("ctrl-enter");
+    assert_eq!(trouble(&mut d), "port 27017 is taken by another program");
+    d.press("shift-tab shift-tab");
+    d.act(|w, cx| w.press("ctrl-a", cx));
+    d.act(|w, cx| w.input("127.0.0.1:27019:27017", cx));
+    // The window may go into the tray meanwhile.
+    d.with(|b, window, cx| {
+        b.goes_away(cx);
+        b.comes_back(window, cx);
+    });
+    let (name, [ports, _, vars]) = fields(&mut d);
+    assert_eq!([name.as_str(), &ports, &vars], ["mongo2", "127.0.0.1:27019:27017", "TZ=UTC"]);
+    d.press("escape");
+    assert!(trouble(&mut d).contains("Esc once more"));
+    d.press("ctrl-enter");
+    assert_eq!(said(&mut d), "mongo2 runs");
+    let open = d.with(|b, _, _| {
+        let c = &b.site().current().unwrap().boxes[b.row().unwrap()];
+        (c.name.clone(), b.page, b.drawer, b.tab, b.run.is_none())
+    });
+    assert_eq!(open, ("mongo2".into(), Page::Projects, true, Tab::Logs, true), "one sees it run");
+    d.press("d");
+    assert!(d.with(|b, _, _| b.ask.is_some()), "and the keys are the list's again");
+    d.press("n 2");
+    choose(&mut d, "docker.io/library/node:22");
+    d.press("r escape");
+    assert!(d.with(|b, _, _| b.run.is_none()), "nothing was written, so nothing is lost");
+    let at = d.with(|b, _, _| b.shelf_at);
+    d.act(|w, cx| w.click(gpui_kit::SharedString::from(format!("run-image-{at}")), cx));
+    d.click("run-no");
+    assert!(d.with(|b, _, _| b.run.is_none() && b.picked.is_empty()));
+    // One that was just fetched is offered.
+    d.with(|b, w, cx| b.go(Go::Fetch("docker.io/library/caddy:2".into()), w, cx));
+    d.press("u");
+    let (name, [ports, ..]) = fields(&mut d);
+    assert_eq!((name.as_str(), ports.as_str()), ("caddy", "127.0.0.1:8080:80"));
+    d.press("escape ctrl-p");
+    d.act(|w, cx| w.input("run cad", cx));
+    d.press("enter");
+    assert!(d.with(|b, _, _| b.run.is_some()));
+}
+
+#[test]
+fn a_container_that_ends_at_once_says_so() {
+    let mut d = Desk::new();
+    let id = d.with(|b, _, _| b.site().current().unwrap().boxes[0].id.clone());
+    for (code, trouble) in [(0, false), (127, true)] {
+        let id = id.clone();
+        d.with(move |b, _, cx| b.hear(vec![Wire::EndedAtOnce(String::new(), id, code)], cx));
+        let n = d.with(|b, _, _| b.notice.clone().unwrap());
+        assert_eq!((n.trouble, n.offer.is_some(), n.text.starts_with("keycloak")), (trouble, true, true));
+    }
+}
+
+#[test]
+fn an_image_is_built_and_what_runs_the_older_is_made_anew() {
+    let mut d = Desk::new();
+    let items = |d: &mut Desk| {
+        d.with(|b, _, _| b.finder.as_ref().unwrap().items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>())
+    };
+    d.press("b");
+    assert_eq!(items(&mut d)[..2], ["Build bakery", "Build docs"], "those of the projects are first");
+    d.act(|w, cx| w.input("~/other/thing", cx));
+    assert_eq!(items(&mut d), ["Build thing"], "a folder that berth does not know");
+    d.press("escape b enter");
+    let written = |d: &mut Desk| {
+        d.with(|b, _, cx| {
+            let b = b.build.as_ref().unwrap();
+            [&b.image, &b.folder].map(|t| t.read(cx).value().to_string())
+        })
+    };
+    assert_eq!(written(&mut d), ["bakery:latest", "~/src/bakery"]);
+    d.act(|w, cx| w.press("ctrl-a", cx));
+    d.act(|w, cx| w.input("Bakery", cx));
+    d.press("ctrl-enter");
+    assert!(d.with(|b, _, _| b.build.as_ref().unwrap().trouble.clone().unwrap().contains("small letters")));
+    d.act(|w, cx| w.press("ctrl-a", cx));
+    d.act(|w, cx| w.input("bakery", cx));
+    d.press("ctrl-enter");
+    let n = d.with(|b, _, _| b.notice.clone().unwrap());
+    assert_eq!((n.text.as_str(), n.more.as_str()), ("Built bakery:latest", "bakery still runs the older"));
+    assert_eq!(n.offer.unwrap().1, Go::Anew(0, "bakery".into()));
+    d.press("u");
+    assert!(d.with(|b, _, _| b.ask.is_some()), "that needs an answer");
+    d.press("n");
+    // One that fails keeps its sheet, and what it said.
+    d.with(|b, _, _| b.demo_pace = std::time::Duration::from_secs(3600));
+    d.press("b enter ctrl-enter");
+    let fail = |b: &mut crate::app::Berth, cx: &mut gpui_kit::Context<crate::app::Berth>| {
+        let n = b.last_build;
+        let said = vec!["STEP 3/8: RUN make".to_owned(), "make: *** no rule".into()];
+        b.hear(vec![Wire::Building(n, said), Wire::Built(n, Err("RUN make ended with error 2".into()))], cx);
+    };
+    d.press("escape");
+    assert!(d.with(|b, _, _| b.building_apart()), "it goes on without its sheet");
+    d.with(|b, window, cx| {
+        b.goes_away(cx);
+        b.comes_back(window, cx);
+    });
+    d.click("build");
+    assert!(d.with(|b, _, _| b.sheet()));
+    d.press("escape");
+    d.with(|b, _, cx| fail(b, cx));
+    let n = d.with(|b, _, _| b.notice.clone().unwrap());
+    assert_eq!((n.text.as_str(), n.trouble), ("bakery:latest could not be built", true));
+    d.press("u");
+    let left = d.with(|b, _, _| b.build.as_ref().map(|b| (b.open, b.trouble.clone(), b.lines.len())).unwrap());
+    assert!(left.0 && left.1.unwrap().contains("error 2") && left.2 >= 2);
+    d.click("build-yes");
+    d.click("build-end");
+    assert_eq!(d.with(|b, _, _| b.build.as_ref().unwrap().trouble.clone().unwrap()), "It was stopped");
+    d.press("escape");
+    assert!(d.with(|b, _, _| b.build.is_none()));
+    d.press("j");
+    assert_eq!(d.project(), "printer", "the keys are the list's again");
+}
+
+#[test]
 fn a_unit_is_shown_and_changed() {
     let mut d = Desk::new();
     let said = |d: &mut Desk| d.with(|b, _, _| b.notice.clone().map(|n| n.text).unwrap_or_default());
@@ -977,6 +1128,18 @@ fn pictures() {
     small.shot("7-small");
     small.press("l j j enter");
     small.shot("13-small-container");
+    small.press("escape 2");
+    small.shot("37-small-images");
+    small.press("r");
+    small.shot("34-small-run");
+    small.with(|b, _, cx| b.change(cx, |p| p.mode = Mode::Dark));
+    small.with(|b, _, _| b.demo_pace = std::time::Duration::from_secs(3600));
+    small.press("escape b enter ctrl-enter");
+    small.with(|b, _, cx| {
+        let all = demo::BUILDS[1..].iter().map(|l| (*l).to_owned()).collect();
+        b.hear(vec![Wire::Building(b.last_build, all)], cx);
+    });
+    small.shot("35-small-building");
 
     let mut d = Desk::new();
     d.press("ctrl-, ctrl-f");
@@ -1004,6 +1167,8 @@ fn pictures() {
     large.shot("17-large-slid");
     large.press("l enter");
     large.shot("18-large-container");
+    large.press("escape 2 r");
+    large.shot("36-large-run");
     large.press("tab ctrl-f");
     large.shot("21-large-search");
     large.press("escape");
@@ -1049,6 +1214,31 @@ fn pictures() {
     d.shot("25-fetching");
     d.with(|b, _, cx| {
         b.stop_fetching(cx);
+        b.notice = None;
+    });
+    d.press("2");
+    d.with(|b, _, cx| {
+        b.shelf_at = b.shelf(Kind::Images, cx).iter().position(|r| r.name == "postgres:18-alpine").unwrap();
+    });
+    d.press("r tab end enter");
+    d.act(|w, cx| w.input("8080:80", cx));
+    d.press("tab end enter");
+    d.act(|w, cx| w.input("~/src/bakery/seed:/seed:ro", cx));
+    d.press("tab");
+    d.act(|w, cx| w.input("POSTGRES_PASSWORD=only-for-the-demo\nPOSTGRES_DB=bakery\nTZ", cx));
+    d.shot("30-run");
+    d.press("escape escape b");
+    d.shot("31-build-from");
+    d.press("enter ctrl-enter");
+    d.with(|b, _, cx| {
+        let all = demo::BUILDS[1..13].iter().map(|l| (*l).to_owned()).collect();
+        b.hear(vec![Wire::Building(b.last_build, all)], cx);
+    });
+    d.shot("32-building");
+    d.press("escape");
+    d.shot("33-building-apart");
+    d.with(|b, _, cx| {
+        b.stop_build(cx);
         b.notice = None;
         b.demo_pace = std::time::Duration::ZERO;
     });

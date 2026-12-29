@@ -5,7 +5,7 @@
 #
 #   tools/test-computer.sh PROGRAM [ARGUMENTS...]
 #   tools/test-computer.sh ssh attic systemctl --user status web
-#   tools/test-computer.sh cargo test real_units -- --ignored
+#   tools/test-computer.sh cargo test real_computer -- --ignored
 #   tools/test-computer.sh tools/desktop.sh --computer attic /tmp/berth.png target/release/berth
 #
 # While the program runs, `ssh attic` reaches that computer, for it alone: an `ssh` of ours is first in PATH.

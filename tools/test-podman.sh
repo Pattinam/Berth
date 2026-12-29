@@ -3,7 +3,7 @@
 # in it sees only the containers made here, and never yours. All of it goes away again at the end.
 #
 #   tools/test-podman.sh PROGRAM [ARGUMENTS...]
-#   tools/test-podman.sh cargo test real -- --ignored
+#   tools/test-podman.sh cargo test real -- --ignored --skip real_computer
 #   tools/test-podman.sh tools/desktop.sh --socket '$BERTH_TEST_SOCKET' /tmp/berth.png target/release/berth
 #
 # The program finds the socket in BERTH_TEST_SOCKET (written in single quotes it is filled in here), and can say

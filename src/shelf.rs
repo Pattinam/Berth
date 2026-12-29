@@ -230,10 +230,11 @@ impl Berth {
             format!("{n} {word}")
         };
         let about = match kind {
-            Kind::Images => "What containers are made from. Layers that images share are counted once.",
+            Kind::Images => "What containers are made from. Shared layers count once.",
             Kind::Volumes => "Volumes keep a project's data, databases included, after its containers are gone.",
         };
         let wide = f32::from(self.width(window)) / theme::scale() - 40.;
+        let all = if wide > 1060. { "Choose all without a name" } else { "All without a name" };
         let newer = site.newer.len();
         let fetch = (kind == Kind::Images).then(|| {
             let say = |t: String| (wide > 1060.).then(|| t.into());
@@ -247,6 +248,13 @@ impl Berth {
                         .aria_label("Get an image")
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_get(window, cx)))
                         .child(key("A", p))
+                        .test_support(),
+                )
+                .child(
+                    button("build-image", Some("hammer"), say("Build".into()), false, p)
+                        .aria_label("Build an image")
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_recipes(window, cx)))
+                        .child(key("B", p))
                         .test_support(),
                 )
                 .child(
@@ -274,7 +282,8 @@ impl Berth {
             )
             .when(nameless, |d| {
                 d.child(
-                    button("pick-nameless", None, Some("Choose all without a name".into()), false, p)
+                    button("pick-nameless", None, Some(all.into()), false, p)
+                        .aria_label("Choose all without a name")
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_nameless(cx)))
                         .test_support(),
                 )
@@ -345,7 +354,8 @@ impl Berth {
             .child(div().w(u(100.)).flex_shrink_0().child("Size"))
             .when(kind == Kind::Images, |d| d.child(div().w(u(100.)).flex_shrink_0().child("Frees")))
             .child(div().w(u(130.)).flex_shrink_0().child("Made"))
-            .when(cols.wide, |d| d.child(div().w(u(210.)).flex_shrink_0()));
+            .when(cols.wide, |d| d.child(div().w(u(210.)).flex_shrink_0()))
+            .when(kind == Kind::Images, |d| d.child(div().w(u(RUN)).flex_shrink_0()));
         let chosen: Vec<&Row> = rows.iter().filter(|r| self.picked.contains(&r.id)).collect();
         let foot = (!chosen.is_empty() || self.busy.is_some()).then(|| {
             let n = chosen.len();
@@ -456,6 +466,7 @@ impl Berth {
         let size = |b: Option<u64>| b.map_or("…".to_owned(), words::memory);
         div()
             .id(SharedString::from(format!("shelf-{i}")))
+            .group("shelf-row")
             .role(Role::CheckBox)
             .aria_label(format!("{}, {}, {note}", r.name, size(r.size)))
             .aria_toggled(if on { Toggled::True } else { Toggled::False })
@@ -527,9 +538,36 @@ impl Berth {
                         .child(note),
                 )
             })
+            .when(of.kind == Kind::Images, |d| {
+                let (image, sel) = (r.names[0].clone(), p.sel);
+                // Seen where the cursor or the pointer is: twenty of them would be a wall.
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("run-image-{i}")))
+                        .role(Role::Button)
+                        .aria_label(format!("Run {}", r.name))
+                        .w(u(RUN))
+                        .h(u(28.))
+                        .flex_shrink_0()
+                        .middle()
+                        .rounded(px(7.))
+                        .hover(move |s| s.bg(sel))
+                        .when(!at, |d| d.invisible().group_hover("shelf-row", |s| s.visible()))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.shelf_at = i;
+                            this.open_run(this.at, &image, window, cx);
+                        }))
+                        .child(icon("play", 16.).text_color(p.soft))
+                        .test_support(),
+                )
+            })
             .into_any_element()
     }
 }
+
+/// So wide is the place of the button that runs an image.
+const RUN: f32 = 34.;
 
 struct Cols {
     wide: bool,

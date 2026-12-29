@@ -70,6 +70,10 @@ actions!(
         Newer,
         Get,
         EditUnit,
+        Build,
+        Submit,
+        NextField,
+        LastField,
         Save,
         Earlier,
         Later,
@@ -121,7 +125,13 @@ pub fn keys(cx: &mut App) {
         KeyBinding::new("n", Newer, k),
         KeyBinding::new("a", Get, k),
         KeyBinding::new("e", EditUnit, k),
+        KeyBinding::new("b", Build, k),
         KeyBinding::new("ctrl-s", Save, all),
+        // In a sheet these leave the field, and are not written into it.
+        KeyBinding::new("ctrl-enter", Submit, all),
+        KeyBinding::new("ctrl-enter", Submit, Some("Sheet > Input")),
+        KeyBinding::new("tab", NextField, Some("Sheet > Input")),
+        KeyBinding::new("shift-tab", LastField, Some("Sheet > Input")),
         KeyBinding::new("[", Earlier, k),
         KeyBinding::new("]", Later, k),
         KeyBinding::new("pagedown", PageDown, all),
@@ -156,7 +166,7 @@ pub fn keys(cx: &mut App) {
 }
 
 /// The keys as Settings lists them.
-pub const KEYS: [(&str, &[&str]); 31] = [
+pub const KEYS: [(&str, &[&str]); 34] = [
     ("Move up and down", &["J", "K"]),
     ("Projects, containers", &["H", "L"]),
     ("First, last", &["G G", "Shift G"]),
@@ -180,6 +190,9 @@ pub const KEYS: [(&str, &[&str]); 31] = [
     ("Save copies of the chosen volumes", &["C"]),
     ("Newer images, for the project or for all", &["N"]),
     ("Get an image", &["A"]),
+    ("Run the image at the cursor", &["R"]),
+    ("Build an image", &["B"]),
+    ("Do what a sheet says: run, build", &["Ctrl Enter"]),
     ("Next computer", &["M"]),
     ("Find anything, or run a command", &["Ctrl P"]),
     ("Larger or smaller text", &["Ctrl +", "Ctrl -"]),
@@ -262,6 +275,9 @@ pub struct Site {
     pub link: Link,
     pub machine: Option<Machine>,
     home: String,
+    /// The files from which images can be built; none, if nobody looked yet.
+    pub recipes: Option<Vec<crate::build_image::Recipe>>,
+    pub recipes_reading: bool,
     /// What Podman listed last, as it was.
     listed: (Vec<Container>, Vec<String>),
     /// The files by which systemd makes containers.
@@ -305,6 +321,8 @@ impl Site {
             link: Link::Off,
             machine: None,
             home: String::new(),
+            recipes: None,
+            recipes_reading: false,
             listed: Default::default(),
             units: Vec::new(),
             units_reading: false,
@@ -332,6 +350,20 @@ impl Site {
     /// A path as people write it.
     pub fn tilde(&self, path: &str) -> String {
         projects::tilde(path, &self.home)
+    }
+
+    /// The other way round.
+    pub fn whole(&self, path: &str) -> String {
+        match path.strip_prefix('~') {
+            Some(rest) if (rest.is_empty() || rest.starts_with('/')) && !self.home.is_empty() => {
+                format!("{}{rest}", self.home)
+            }
+            _ => path.to_owned(),
+        }
+    }
+
+    pub fn home(&self) -> &str {
+        &self.home
     }
 
     pub fn here(&self) -> bool {
@@ -421,6 +453,17 @@ pub enum Wire {
     Units(String, Option<Vec<crate::quadlet::Unit>>),
     /// A unit's file was written, and what was said to that; or why not.
     Saved(String, String, Result<Option<String>, String>),
+    /// What an image says that a container of it wants.
+    Wants(u64, Result<crate::run_image::Wants, String>),
+    /// A new container runs, by its id; or why not.
+    Ran(u64, Result<String, String>),
+    /// It ended as soon as it had begun: its computer, its id, and with which error.
+    EndedAtOnce(String, String, i32),
+    /// The files of a computer from which images can be built; none, if it did not say.
+    Recipes(String, Option<Vec<crate::build_image::Recipe>>),
+    /// Lines that a build says.
+    Building(u64, Vec<String>),
+    Built(u64, crate::build_sheet::Done),
     /// What berth itself uses.
     Own(own::Look),
     /// How long a computer's Podman took for an answer.
@@ -469,6 +512,16 @@ pub struct Berth {
     /// A unit's file that is being changed.
     pub edit: Option<crate::units::Edit>,
     pub edit_shown: Presence,
+    /// A new container that is being described.
+    pub run: Option<crate::run_sheet::RunSheet>,
+    pub run_shown: Presence,
+    pub last_run: u64,
+    pub awaited: Option<crate::run_sheet::Awaited>,
+    /// An image that is being built, or will be.
+    pub build: Option<crate::build_sheet::Build>,
+    pub build_shown: Presence,
+    pub build_card_shown: Presence,
+    pub last_build: u64,
     /// The sheet went by itself: the keys go back to the list.
     pub unwritten: bool,
     pub demo_units: HashMap<String, Vec<crate::quadlet::Unit>>,
@@ -476,6 +529,8 @@ pub struct Berth {
     /// Images or volumes that were chosen, by id or name.
     pub picked: HashSet<String>,
     pub shelf_at: usize,
+    /// The image at the cursor, by a name or its id, while a command is looked for.
+    pub image_at: Option<String>,
     pub shelf_box: Entity<InputState>,
     pub shelf_list: UniformListScrollHandle,
     /// What is being done to the disk, in words.
@@ -534,6 +589,8 @@ pub struct Berth {
     /// The demo's containers that are not as they were made, and those that are gone.
     pub demo_state: HashMap<String, State>,
     pub demo_gone: HashSet<String>,
+    /// Those that were run from an image, and on which computer.
+    pub demo_new: Vec<(String, Container)>,
     /// The images of those that were made anew.
     pub demo_images: HashMap<String, String>,
     /// How long the demo's containers take for each step; none in tests.
@@ -596,11 +653,13 @@ impl Berth {
             last_fetch: 0,
             picked: HashSet::new(),
             shelf_at: 0,
+            image_at: None,
             shelf_box,
             shelf_list: UniformListScrollHandle::new(),
             busy: None,
             demo_state: HashMap::new(),
             demo_gone: HashSet::new(),
+            demo_new: Vec::new(),
             demo_images: HashMap::new(),
             demo_pace: Duration::ZERO,
             anew: false,
@@ -628,6 +687,14 @@ impl Berth {
             settings_box,
             settings_found: 0,
             edit: None,
+            run: None,
+            run_shown: Default::default(),
+            last_run: 0,
+            awaited: None,
+            build: None,
+            build_shown: Default::default(),
+            build_card_shown: Default::default(),
+            last_build: 0,
             edit_shown: Presence::default(),
             unwritten: false,
             demo_units: HashMap::new(),
@@ -718,6 +785,8 @@ impl Berth {
     pub fn goes_away(&mut self, cx: &mut Context<Self>) {
         self.away = true;
         self.keep_edit(cx);
+        self.keep_run(cx);
+        self.keep_build(cx);
         (self.finder, self.ask, self.notice, self.settings) = (None, None, None, None);
         self.link(cx);
     }
@@ -732,6 +801,8 @@ impl Berth {
         self.sift();
         self.own.new_window();
         self.edit_again(window, cx);
+        self.run_again(window, cx);
+        self.build_again(window, cx);
         self.dress(window, cx);
         self.link(cx);
     }
@@ -953,6 +1024,12 @@ impl Berth {
                     self.saved(&key, &path, done, cx);
                     news = true;
                 }
+                Wire::Wants(nth, got) => self.wanted(nth, got, cx),
+                Wire::Ran(nth, done) => self.ran(nth, done, cx),
+                Wire::EndedAtOnce(key, id, code) => self.ended_at_once(&key, &id, code, cx),
+                Wire::Recipes(key, got) => self.recipes_came(&key, got, cx),
+                Wire::Building(nth, lines) => self.building(nth, lines, cx),
+                Wire::Built(nth, done) => self.built(nth, done, cx),
                 Wire::Own(look) => {
                     self.own.take(look);
                     if self.own.watched {
@@ -974,6 +1051,7 @@ impl Berth {
             }
         }
         if news {
+            self.meet(cx);
             self.follow_box();
             self.read_logs(cx);
             self.look_closely();
@@ -1477,7 +1555,7 @@ impl Berth {
 
     /// Whether letters are being typed into a box, and are not keys.
     fn writing(&self, window: &Window, cx: &App) -> bool {
-        self.edit.is_some()
+        self.sheet()
             || [&self.log_box, &self.add_box, &self.shelf_box, &self.settings_box, &self.detail_box]
                 .iter()
                 .any(|b| b.focus_handle(cx).is_focused(window))
@@ -1490,6 +1568,10 @@ impl Berth {
         } else if self.edit.is_some() {
             self.leave_unit(window, cx);
             return;
+        } else if self.run.is_some() {
+            return self.leave_run(window, cx);
+        } else if self.sheet() {
+            return self.leave_build(window, cx);
         } else if self.settings.is_some() {
             // First what is written, then the settings.
             let empty = self.settings_box.read(cx).value().is_empty();
@@ -1572,6 +1654,9 @@ impl Render for Berth {
         let ask = self.ask_layer(&p, window, cx);
         let notice = self.notice_layer(&p, cx);
         let fetch = self.fetch_layer(&p, window, cx);
+        let build_card = self.build_card(&p, window, cx);
+        let run = self.run_layer(&p, window, cx);
+        let build = self.build_layer(&p, window, cx);
         let edit = self.edit_layer(&p, window, cx);
         // Under a layer the letters are not the list's.
         let layer = self.settings.is_some() || self.finder.is_some();
@@ -1607,7 +1692,10 @@ impl Render for Berth {
                 }
             }))
             .on_action(cx.listener(|this, _: &StartStop, _, cx| this.start_stop(cx)))
-            .on_action(cx.listener(|this, _: &Restart, _, cx| this.do_to_chosen(What::Restart, cx)))
+            .on_action(cx.listener(|this, _: &Restart, window, cx| match this.page {
+                Page::Store(_) => this.run_this(window, cx),
+                Page::Projects => this.do_to_chosen(What::Restart, cx),
+            }))
             .on_action(cx.listener(|this, _: &Pause, _, cx| {
                 let c = this.site().current().zip(this.row()).map(|(p, r)| p.boxes[r].state);
                 match c.filter(|_| this.pane == Pane::Boxes) {
@@ -1641,6 +1729,10 @@ impl Render for Berth {
             .on_action(cx.listener(|this, _: &Newer, _, cx| this.newer(cx)))
             .on_action(cx.listener(|this, _: &Get, window, cx| this.go(crate::finder::Go::Get, window, cx)))
             .on_action(cx.listener(|this, _: &EditUnit, window, cx| this.edit_unit(window, cx)))
+            .on_action(cx.listener(|this, _: &Build, window, cx| this.go(crate::finder::Go::AskBuild, window, cx)))
+            .on_action(cx.listener(|this, _: &Submit, _, cx| this.submit(cx)))
+            .on_action(|_: &NextField, window, cx| window.focus_next(cx))
+            .on_action(|_: &LastField, window, cx| window.focus_prev(cx))
             .on_action(cx.listener(|this, _: &Save, _, cx| this.save_unit(cx)))
             .on_action(cx.listener(|this, _: &Earlier, _, cx| this.move_span(-1, cx)))
             .on_action(cx.listener(|this, _: &Later, _, cx| this.move_span(1, cx)))
@@ -1660,7 +1752,7 @@ impl Render for Berth {
                 if this.finder.is_some() { this.close_finder(window, cx) } else { this.open_finder(window, cx) }
             }))
             .on_action(cx.listener(|this, _: &Settings, window, cx| {
-                if this.edit.is_some() {
+                if this.sheet() {
                     return;
                 }
                 this.close_finder(window, cx);
@@ -1732,6 +1824,9 @@ impl Render for Berth {
             })
             .when_some(fetch, |d, f| d.child(f))
             .when_some(notice, |d, n| d.child(n))
+            .when_some(build_card, |d, b| d.child(b))
+            .when_some(run, |d, r| d.child(r))
+            .when_some(build, |d, b| d.child(b))
             .when_some(edit, |d, e| d.child(e))
             .when_some(settings, |d, s| d.child(s))
             .when_some(finder, |d, f| d.child(f))
@@ -1762,7 +1857,7 @@ impl Berth {
     }
 
     pub fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.finder.is_none() && self.ask.is_none() && self.edit.is_none() {
+        if self.finder.is_none() && self.ask.is_none() && !self.sheet() {
             // In a low window the lines are further down.
             self.open_scroll.scroll_to_bottom();
             self.search_box().update(cx, |b, cx| b.focus(window, cx));
@@ -1771,7 +1866,7 @@ impl Berth {
 
     /// Most of a page up or down, in whatever is long.
     fn turn(&mut self, by: f32, cx: &mut Context<Self>) {
-        if self.finder.is_some() || self.edit.is_some() {
+        if self.finder.is_some() || self.sheet() {
             return;
         }
         self.open_scroll.scroll_to_bottom();

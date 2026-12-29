@@ -4,8 +4,8 @@
 //! Fetching disturbs nobody, so it asks nothing. Making anew does, so it asks.
 
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, base::TestSupportExt as _, div, px,
+    AnyElement, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, base::TestSupportExt as _, div, px,
 };
 
 use crate::{
@@ -74,6 +74,86 @@ pub fn list(names: &[String]) -> String {
         [a, b, c] => format!("{a}, {b} and {c}"),
         [a, b, more @ ..] => format!("{a}, {b} and {} more", more.len()),
     }
+}
+
+/// So much room a card takes at the lower edge.
+pub const CARD: f32 = 66.;
+
+/// A card that tells how far something is: `part` from 0 to 1.
+pub fn card(id: &'static str, sign: &'static str, text: String, more: String, part: f32, p: &Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Status)
+        .aria_label(format!("{text}, {more}"))
+        .occlude()
+        .w(u(400.))
+        .max_w_full()
+        .row()
+        .gap(u(12.))
+        .pl(u(16.))
+        .pr(u(8.))
+        .py(u(10.))
+        .rounded(px(11.))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.raise)
+        .shadow(p.shadow())
+        .child(icon(sign, 18.).text_color(p.soft))
+        .child(
+            div()
+                .rest()
+                .col()
+                .gap(u(6.))
+                .child(
+                    div()
+                        .row()
+                        .gap(u(10.))
+                        .child(div().rest().truncate().font_weight(FontWeight::SEMIBOLD).child(text))
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text(12.5)
+                                .text_color(p.soft)
+                                .font_features(crate::theme::tnum())
+                                .child(more),
+                        ),
+                )
+                .child(
+                    div()
+                        .h(px(3.))
+                        .rounded(px(2.))
+                        .bg(p.line)
+                        .child(div().h_full().rounded(px(2.)).bg(p.ink).w(gpui_kit::relative(part.clamp(0., 1.)))),
+                ),
+        )
+}
+
+/// The small x that ends it.
+pub fn stop_sign(id: &'static str, p: &Palette) -> Stateful<Div> {
+    let hover = p.sel;
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label("Stop")
+        .flex_shrink_0()
+        .size(u(28.))
+        .middle()
+        .rounded(px(7.))
+        .hover(move |s| s.bg(hover))
+        .child(icon("x", 15.).text_color(p.faint))
+}
+
+pub fn at_foot(card: Stateful<Div>, bottom: f32, v: f32) -> AnyElement {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(u(bottom))
+        .px(u(20.))
+        .flex()
+        .justify_center()
+        .child(motion::rise_by(card, v, motion::RISE).test_support())
+        .into_any_element()
 }
 
 impl Site {
@@ -264,11 +344,18 @@ impl Berth {
             s.know(images);
         }
         s.newer.retain(|n| !got.new.contains(n) && !got.same.contains(n));
+        // One that was fetched by its name says nothing of the other images.
+        let one = match (&project, got.new.as_slice(), got.same.as_slice()) {
+            (None, [one], []) | (None, [], [one]) => Some(one),
+            _ => None,
+        };
         // Whose containers still run the older ones, of all or of the one it was for.
+        let older = |p: &&Project| s.behind(p).iter().any(|c| one.is_none_or(|n| c.image == *n));
         let behind: Vec<String> = s
             .projects
             .iter()
-            .filter(|p| project.as_ref().is_none_or(|x| p.name == *x) && !s.behind(p).is_empty())
+            .filter(|p| project.as_ref().is_none_or(|x| p.name == *x))
+            .filter(older)
             .map(|p| p.name.clone())
             .collect();
         if i == self.at {
@@ -294,7 +381,8 @@ impl Berth {
             (_, n) => format!("Fetched {}", images(n)),
         };
         let (more, offer) = match behind.as_slice() {
-            [] => (String::new(), None),
+            // Most likely it was fetched to be run.
+            [] => (String::new(), one.map(|n| ("Run it".into(), Go::Run(i, n.clone())))),
             [one] => (
                 format!("{one} still runs the older"),
                 Some((format!("Make {one} anew").into(), Go::Anew(i, one.clone()))),
@@ -400,77 +488,12 @@ impl Berth {
             let name = f.names.get(f.at).map_or("", |n| tidy(n));
             (format!("Fetching {name}"), format!("{}{far}", more.join(", ")), part)
         };
-        let hover = p.sel;
-        let card =
-            div()
-                .id("fetch")
-                .role(Role::Status)
-                .aria_label(format!("{text}, {more}"))
-                .occlude()
-                .w(u(400.))
-                .max_w_full()
-                .row()
-                .gap(u(12.))
-                .pl(u(16.))
-                .pr(u(8.))
-                .py(u(10.))
-                .rounded(px(11.))
-                .border_1()
-                .border_color(p.line)
-                .bg(p.raise)
-                .shadow(p.shadow())
-                .child(icon("arrow-down", 18.).text_color(p.soft))
-                .child(
-                    div()
-                        .rest()
-                        .col()
-                        .gap(u(6.))
-                        .child(
-                            div()
-                                .row()
-                                .gap(u(10.))
-                                .child(div().rest().truncate().font_weight(FontWeight::SEMIBOLD).child(text))
-                                .child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text(12.5)
-                                        .text_color(p.soft)
-                                        .font_features(crate::theme::tnum())
-                                        .child(more),
-                                ),
-                        )
-                        .child(
-                            div().h(px(3.)).rounded(px(2.)).bg(p.line).child(
-                                div().h_full().rounded(px(2.)).bg(p.ink).w(gpui_kit::relative(part.clamp(0., 1.))),
-                            ),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("fetch-stop")
-                        .role(Role::Button)
-                        .aria_label("Stop")
-                        .flex_shrink_0()
-                        .size(u(28.))
-                        .middle()
-                        .rounded(px(7.))
-                        .hover(move |s| s.bg(hover))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop_fetching(cx)))
-                        .child(icon("x", 15.).text_color(p.faint))
-                        .test_support(),
-                );
-        Some(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(u(self.over_foot()))
-                .px(u(20.))
-                .flex()
-                .justify_center()
-                .child(motion::rise_by(card, v, motion::RISE))
-                .into_any_element(),
-        )
+        let card = card("fetch", "arrow-down", text, more, part, p).child(
+            stop_sign("fetch-stop", p)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop_fetching(cx)))
+                .test_support(),
+        );
+        Some(at_foot(card, self.over_foot(), v))
     }
 
     /// How far above the lower edge a card has to be: the page may have its own buttons there.

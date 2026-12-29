@@ -1,7 +1,7 @@
 //! Just enough HTTP/1.1 for Podman's socket.
 //!
-//! [`get`] and [`ask`] read. Whatever changes something on a computer goes through [`tell`] or
-//! [`post`], and only `act.rs`, `stores.rs` and `pull.rs` call them.
+//! [`get`] and [`ask`] read. Whatever changes something on a computer goes through [`tell`], [`give`] or
+//! [`post`], and only `act.rs`, `stores.rs`, `pull.rs` and `run_image.rs` call them.
 
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
@@ -51,20 +51,22 @@ pub struct Asked {
 
 /// Sends the question. `patience`: how long one read may wait; none for a stream.
 pub fn ask(socket: &Path, path: &str, patience: Option<Duration>) -> io::Result<Asked> {
-    send(socket, "GET", path, patience)
+    send(socket, "GET", path, "", patience)
 }
 
 /// Has Podman do something that it reports on as it goes.
 pub fn post(socket: &Path, path: &str, patience: Duration) -> io::Result<Asked> {
-    send(socket, "POST", path, Some(patience))
+    send(socket, "POST", path, "", Some(patience))
 }
 
-fn send(socket: &Path, how: &str, path: &str, patience: Option<Duration>) -> io::Result<Asked> {
+fn send(socket: &Path, how: &str, path: &str, give: &str, patience: Option<Duration>) -> io::Result<Asked> {
     let mut stream = UnixStream::connect(socket)?;
     stream.set_read_timeout(patience)?;
     write!(
         stream,
-        "{how} {path} HTTP/1.1\r\nHost: podman\r\nAccept: */*\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "{how} {path} HTTP/1.1\r\nHost: podman\r\nAccept: */*\r\nContent-Type: application/json\r\nContent-Length: \
+         {}\r\nConnection: close\r\n\r\n{give}",
+        give.len()
     )?;
     Ok(Asked { stream })
 }
@@ -132,7 +134,14 @@ pub fn get(socket: &Path, path: &str) -> io::Result<Vec<u8>> {
 /// Has Podman do something, and gives what it answers. `how` is POST or DELETE.
 pub fn tell(socket: &Path, how: &str, path: &str, patience: Duration) -> io::Result<Vec<u8>> {
     let mut all = Vec::new();
-    send(socket, how, path, Some(patience))?.answer()?.read_to_end(&mut all)?;
+    send(socket, how, path, "", Some(patience))?.answer()?.read_to_end(&mut all)?;
+    Ok(all)
+}
+
+/// Gives Podman something to work with, as JSON.
+pub fn give(socket: &Path, path: &str, what: &str, patience: Duration) -> io::Result<Vec<u8>> {
+    let mut all = Vec::new();
+    send(socket, "POST", path, what, Some(patience))?.answer()?.read_to_end(&mut all)?;
     Ok(all)
 }
 

@@ -23,6 +23,11 @@ outlined is stopped. Below are the project's containers, with processor, memory,
 - **Get images, and newer ones.** `n` fetches what is newer for a project and then offers to make its containers anew,
   after a question: compose does it, or systemd for Quadlet's. On the page of images `n` asks the registries first, and
   fetches nothing until you say so. `a` gets any image by its name.
+- **Run an image.** `r` on the page of images opens a sheet for a new container: its name, ports, folders and volumes,
+  variables and command. It begins with what the image asks for, on ports that are free, and tells beside each line what
+  it means. A port is open to this computer alone until you write it otherwise.
+- **Build an image.** `b` finds your Containerfiles, on another computer too, and shows what Podman says while it
+  builds. Close the sheet and it goes on; stop it, and what it was running ends as well.
 - **Units of systemd (Quadlet).** Containers that systemd runs are started and stopped through it, and stay in the list
   while they are stopped, though Podman forgets them. A container shows its unit file beside its logs. `e` changes it:
   Quadlet checks what you wrote before anything is saved.
@@ -78,12 +83,13 @@ Settings in `~/.config/berth/settings.toml`. What berth has seen (colours, folde
 | `h` `l` | projects, containers |
 | `gg` `G` | first, last |
 | `Enter` `Esc` | open a container, close it |
-| `s` `r` `p` | start or stop, restart, pause |
+| `s` `r` `p` | start or stop, restart, pause; `r` on the page of images runs one |
 | `u` | start again what was just stopped |
 | `d` | delete; `y` or `n` answers |
 | `t` `f` | a shell in the container, the project's folder |
 | `n` | newer images: for the project, or on the page of images for all |
-| `a` | get an image by its name |
+| `a` `b` | get an image by its name, build one |
+| `Tab` `Ctrl Enter` | in a sheet: the next field, do it |
 | `.` | everything that can be done with it |
 | `Tab` `v` | logs, settings or unit file, show secrets |
 | `e` `Ctrl S` | change its unit file, save it |

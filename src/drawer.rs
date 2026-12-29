@@ -138,7 +138,8 @@ impl Berth {
         let last = used.and_then(|u| u.past.back()).filter(|_| c.up());
         let figure = |name: &'static str, value: Option<String>| {
             let value = value.unwrap_or_else(|| "–".into());
-            let (n, unit) = value.split_once(' ').map_or((value.clone(), String::new()), |(a, b)| (a.into(), b.into()));
+            let (n, unit) =
+                value.rsplit_once(' ').map_or((value.clone(), String::new()), |(a, b)| (a.into(), b.into()));
             div().child(div().text(12.5).text_color(p.faint).child(name)).child(
                 div()
                     .flex()
