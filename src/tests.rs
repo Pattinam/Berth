@@ -7,8 +7,9 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, HeadlessAppContext, PlatformInput, ScrollDelta,
-    ScrollEvent, Window, point, px, size, test::TestWindowExt as _,
+    AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, HeadlessAppContext, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent, Window, point, px, size,
+    test::TestWindowExt as _,
 };
 
 use crate::{
@@ -319,6 +320,191 @@ fn whose_logs_are_shown_is_chosen_in_their_row() {
     assert_eq!(d.with(|b, _, _| b.only), Some(2));
     d.click("logs-all");
     assert_eq!(d.with(|b, _, _| b.only), None);
+}
+
+/// So many lines more, one second apart; every hundredth is a warning.
+fn many_lines(d: &mut Desk, from: i64, n: i64) {
+    d.with(|b, _, cx| {
+        let first = b.lines.back().map_or(0, |l| l.at) + 1000;
+        let say = |i: i64| if i % 100 == 0 { format!("warning: line {i}") } else { format!("line {i}") };
+        let all = (0..n).map(|i| Said { at: first + i * 1000, text: say(from + i) });
+        b.hear(all.map(|s| Wire::Said(b.reading, 2, s)).collect(), cx);
+    });
+    d.act(|_, _| {});
+}
+
+/// The text of the first line on screen, how far down it is, and whether the last one is seen.
+fn first_seen(d: &mut Desk) -> (String, f32, bool) {
+    d.act(|_, _| {});
+    d.with(|b, _, _| {
+        let list = b.log_list.0.borrow().base_handle.clone();
+        let at = -f32::from(list.offset().y);
+        let line = &b.lines[b.shown[(at / 20.).round() as usize]];
+        (line.text.to_string(), at, at >= f32::from(list.max_offset().y))
+    })
+}
+
+#[test]
+fn logs_in_full_size_stay_so_with_another_container_and_project() {
+    let mut d = Desk::new();
+    let now = |d: &mut Desk| d.with(|b, _, _| (b.fills(), b.only, b.pane));
+    d.click("log-size");
+    assert_eq!(now(&mut d), (true, None, Pane::Projects));
+    d.click("logs-2");
+    assert_eq!(now(&mut d), (true, Some(2), Pane::Boxes));
+    assert_eq!(d.with(|b, _, _| b.row()), Some(2), "the keys mean the container whose logs are seen");
+    d.press("l");
+    assert_eq!(now(&mut d), (true, Some(3), Pane::Boxes));
+    d.press("h h h h h h");
+    assert_eq!(now(&mut d), (true, None, Pane::Projects), "before the first are all");
+    d.press("l tab");
+    assert_eq!((d.project().as_str(), now(&mut d)), ("printer", (true, None, Pane::Projects)));
+    d.click("log-project");
+    d.press("enter");
+    assert_eq!((d.project().as_str(), now(&mut d).0), ("bakery", true));
+    // A name that is found shows its logs.
+    d.press("ctrl-p");
+    d.act(|w, cx| w.input("postgres", cx));
+    d.press("enter");
+    assert_eq!(now(&mut d), (true, Some(3), Pane::Boxes));
+    d.press("m");
+    assert_eq!((d.project().as_str(), now(&mut d)), ("library", (true, None, Pane::Projects)));
+    d.press("m 2");
+    assert!(!now(&mut d).0, "another page is seen");
+    d.press("1");
+    assert!(now(&mut d).0);
+    // What is written goes first, then the size.
+    d.press("/");
+    d.act(|w, cx| w.input("order", cx));
+    d.press("escape");
+    assert!(now(&mut d).0);
+    d.press("escape");
+    assert!(!d.with(|b, _, _| b.full || b.drawer));
+}
+
+#[test]
+fn an_open_container_is_open_again_after_full_size() {
+    let mut d = Desk::new();
+    d.press("l j j enter z");
+    assert_eq!(d.with(|b, _, _| (b.fills(), b.only)), (true, Some(2)));
+    d.press("l z");
+    assert_eq!(d.with(|b, _, _| (b.fills(), b.drawer, b.only, b.row())), (false, true, Some(3), Some(3)));
+    d.press("z");
+    d.click("logs-all");
+    d.press("escape");
+    assert_eq!(d.with(|b, _, _| (b.full, b.drawer, b.only)), (false, false, None), "all is of no container");
+    // Its settings are not in the logs.
+    d.press("l enter tab z ctrl-f");
+    d.act(|w, cx| w.input("warning", cx));
+    assert_eq!(d.with(|b, _, _| b.query.clone()), "warning");
+}
+
+#[test]
+fn the_logs_go_to_their_ends_and_say_what_is_new() {
+    let mut d = Desk::new();
+    many_lines(&mut d, 0, 500);
+    assert!(first_seen(&mut d).2, "new lines are followed");
+    d.click("log-oldest");
+    assert_eq!(first_seen(&mut d).1, 0.);
+    many_lines(&mut d, 500, 12);
+    assert_eq!((first_seen(&mut d).1, d.with(|b, _, _| b.unread)), (0., 12));
+    d.click("log-newest");
+    assert!(first_seen(&mut d).2);
+    assert_eq!(d.with(|b, _, _| b.unread), 0);
+    d.with(|b, _, cx| b.scroll_logs(-9., cx));
+    many_lines(&mut d, 0, 3);
+    d.with(|b, _, cx| b.scroll_logs(99., cx));
+    d.act(|_, _| {});
+    assert_eq!(d.with(|b, _, _| b.unread), 0, "seen by hand");
+    many_lines(&mut d, 512, 5);
+    assert!(first_seen(&mut d).2, "and are followed again");
+    d.press("ctrl-home");
+    assert_eq!(first_seen(&mut d).1, 0.);
+    d.press("ctrl-end");
+    assert!(first_seen(&mut d).2);
+    d.press("z");
+    assert!(first_seen(&mut d).2, "the end stays the end in another size");
+    d.press("k k");
+    assert!(!first_seen(&mut d).2);
+    d.press("g g");
+    assert_eq!(first_seen(&mut d).1, 0.);
+    d.press("shift-g z");
+    assert!(first_seen(&mut d).2);
+}
+
+#[test]
+fn what_is_read_stays_when_the_oldest_lines_go() {
+    let mut d = Desk::new();
+    many_lines(&mut d, 0, 6000);
+    d.with(|b, _, cx| b.scroll_logs(-1000., cx));
+    let was = first_seen(&mut d);
+    many_lines(&mut d, 6000, 70);
+    let now = first_seen(&mut d);
+    assert_eq!((now.0, now.1), (was.0, was.1 - 1400.));
+}
+
+#[test]
+fn what_is_read_stays_when_a_container_starts_again() {
+    let mut d = Desk::new();
+    many_lines(&mut d, 0, 300);
+    d.with(|b, _, cx| b.scroll_logs(-150., cx));
+    let was = first_seen(&mut d);
+    // They are read once more, the first of them in a batch of their own, and three are new.
+    let (reading, all) = d.with(|b, _, _| {
+        b.hold = b.held_logs();
+        b.anew = true;
+        (b.reading, b.lines.iter().map(|l| (l.at, l.who, l.text.to_string())).collect::<Vec<_>>())
+    });
+    let last = all.last().unwrap().0;
+    let new = (1..4).map(|i| (last + i, 2, "started again".to_owned()));
+    let mut all: Vec<_> = all.into_iter().chain(new).collect();
+    let rest = all.split_off(40);
+    for part in [all, rest] {
+        let part = part.into_iter().map(|(at, who, text)| Wire::Said(reading, who, Said { at, text })).collect();
+        d.with(|b, _, cx| b.hear(part, cx));
+        d.act(|_, _| {});
+    }
+    assert_eq!(first_seen(&mut d), was);
+    assert_eq!(d.with(|b, _, _| b.unread), 3);
+    // From the end they are followed.
+    d.press("ctrl-end");
+    assert!(d.with(|b, _, _| b.held_logs().is_none()));
+}
+
+#[test]
+fn the_scroll_bar_is_pressed_and_dragged() {
+    let mut d = Desk::new();
+    many_lines(&mut d, 0, 1000);
+    let rail = d.with(|b, _, _| b.log_list.0.borrow().base_handle.bounds());
+    let at = |part: f32| point(rail.right() + px(5.), rail.top() + rail.size.height * part);
+    let send = |d: &mut Desk, e: PlatformInput| d.act(|w, cx| _ = w.dispatch_event(e, cx));
+    let down = |p| MouseDownEvent { position: p, button: MouseButton::Left, click_count: 1, ..Default::default() };
+    let moved = |p, b| MouseMoveEvent { position: p, pressed_button: b, ..Default::default() };
+    send(&mut d, PlatformInput::MouseMove(moved(at(0.5), None)));
+    send(&mut d, PlatformInput::MouseDown(down(at(0.5))));
+    let middle = first_seen(&mut d).1 / 20.;
+    assert!((480. ..530.).contains(&middle), "{middle}");
+    // Held, it follows the pointer away from the bar, and to the very end.
+    let far = point(at(0.).x - px(300.), rail.top() - px(50.));
+    send(&mut d, PlatformInput::MouseMove(moved(far, Some(MouseButton::Left))));
+    assert_eq!(first_seen(&mut d).1, 0.);
+    let up = MouseUpEvent { position: far, button: MouseButton::Left, ..Default::default() };
+    send(&mut d, PlatformInput::MouseUp(up));
+    assert_eq!(d.with(|b, _, _| b.held), None);
+    send(&mut d, PlatformInput::MouseMove(moved(at(0.9), None)));
+    assert_eq!(first_seen(&mut d).1, 0., "let go, it stays");
+    // A quick hand has let go before the next picture is drawn.
+    d.press("ctrl-end");
+    d.act(|w, cx| {
+        for e in [
+            PlatformInput::MouseDown(down(at(0.99))),
+            PlatformInput::MouseMove(moved(far, Some(MouseButton::Left))),
+            PlatformInput::MouseUp(MouseUpEvent { position: far, button: MouseButton::Left, ..Default::default() }),
+        ] {
+            _ = w.dispatch_event(e, cx);
+        }
+    });
+    assert_eq!((first_seen(&mut d).1, d.with(|b, _, _| b.held)), (0., None));
 }
 
 #[test]
@@ -1159,12 +1345,29 @@ fn pictures() {
     d.with(|b, _, cx| b.change(cx, |p| p.mode = Mode::Dark));
     d.press("escape");
     d.shot("6-dark");
+    d.with(|b, _, cx| {
+        let first = b.lines.back().map_or(0, |l| l.at);
+        let all = (1..250).map(|i| demo::said(i, first + i as i64 * 1900));
+        b.hear(all.map(|(who, s)| Wire::Said(b.reading, who, s)).collect(), cx);
+        b.log_list.scroll_to_item_strict(120, gpui_kit::ScrollStrategy::Top);
+    });
+    d.act(|_, _| {});
+    d.with(|b, _, cx| {
+        let first = b.lines.back().map_or(0, |l| l.at);
+        let all = (1..13).map(|i| demo::said(i, first + i as i64 * 1900));
+        b.hear(all.map(|(who, s)| Wire::Said(b.reading, who, s)).collect(), cx);
+    });
+    d.shot("38-logs-scrolled");
+    d.press("z");
+    d.shot("39-logs-in-full-size");
     let mut small = Desk::empty(940., 600.);
     small.with(|b, _, cx| b.demo(45, cx));
     small.shot("7-small");
     small.press("l j j enter");
     small.shot("13-small-container");
-    small.press("escape 2");
+    small.press("z");
+    small.shot("40-small-logs-in-full-size");
+    small.press("z escape 2");
     small.shot("37-small-images");
     small.press("r");
     small.shot("34-small-run");
@@ -1319,7 +1522,7 @@ fn speed() {
             cx,
         );
     });
-    for keys in ["j", "k", "ctrl-p", "escape"] {
+    for keys in ["j", "k", "ctrl-p", "escape", "z"] {
         let mut took: Vec<_> = (0..60)
             .map(|_| {
                 let t = std::time::Instant::now();

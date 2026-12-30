@@ -14,6 +14,7 @@ mod drawer;
 mod fetch;
 mod finder;
 mod home;
+mod logs;
 mod machine;
 mod motion;
 mod own;
