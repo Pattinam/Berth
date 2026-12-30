@@ -94,6 +94,8 @@ Settings in `~/.config/berth/settings.toml`. What Berth has seen (colours, folde
 | `Tab` `v` | logs, settings or unit file, show secrets |
 | `e` `Ctrl S` | change its unit file, save it |
 | `[` `]` | logs of the time before, after |
+| `z` | the logs in full size, and back; there `h` `l` are the containers, `Tab` the next project, `j` `k` the lines |
+| `Ctrl Home` `Ctrl End` | the oldest, the newest line of the logs; `Page Up` `Page Down` turn a page |
 | `1` `2` `3` | projects, images, volumes |
 | `Space` `c` | choose an image or a volume, save a copy |
 | `/` `Ctrl F` | search what is on screen, in the settings too |

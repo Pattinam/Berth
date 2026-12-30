@@ -1,23 +1,21 @@
 //! The chosen project: its containers, and what they write.
 
-use std::{collections::VecDeque, ops::Range};
+use std::collections::VecDeque;
 
 use gpui_kit::{
     AnyElement, ClickEvent, ClipboardItem, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ListHorizontalSizingBehavior, ParentElement as _, PathBuilder, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, base::TestSupportExt as _, canvas, component::input::Input, div, point,
-    prelude::FluentBuilder as _, px, uniform_list,
+    ParentElement as _, PathBuilder, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    base::TestSupportExt as _, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     act::{Phase, What},
     app::{Berth, Link, Pane, TRACE},
-    bar::{chip, chips, glyph},
+    bar::glyph,
     doing::Of,
-    motion::Spot,
     podman::{Container, State},
     prefs::Rows,
-    theme::{self, Palette, Words as _, button, icon, u},
+    theme::{Palette, Words as _, button, icon, u},
     words,
 };
 
@@ -462,129 +460,6 @@ impl Berth {
                 .when(more > 0, |d| d.child(div().flex_shrink_0().text_color(p.faint).child(format!("+{more}")))),
         )
         .into_any_element()
-    }
-
-    fn logs(&self, at: usize, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let site = self.site();
-        let spot = Spot::default();
-        // Another project has a row of its own: nothing glides over from the last one.
-        let mut row = chips(&format!("logs-{}", site.projects[at].name), 4., &spot, p, window, cx);
-        let all = std::iter::once((None, "All".into()))
-            .chain(site.shorts[at].iter().cloned().enumerate().map(|(i, n)| (Some(i), n)));
-        for (who, name) in all {
-            let id = who.map_or("logs-all".into(), |i| format!("logs-{i}"));
-            row = row.child(
-                chip(id, name, self.only == who, Some(&spot), p, window, cx)
-                    .px(u(9.))
-                    .py(u(3.))
-                    .text(12.5)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_only(who, cx)))
-                    .test_support(),
-            );
-        }
-        div()
-            .flex_1()
-            .min_h(u(132.))
-            .col()
-            .border_t_1()
-            .border_color(p.line)
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .h(u(44.))
-                    .row()
-                    .gap(u(12.))
-                    .px(u(22.))
-                    .child(div().flex_shrink_0().text(14.).font_weight(FontWeight::SEMIBOLD).child("Logs"))
-                    .child(div().id("log-chips").rest().row().overflow_x_scroll().child(row))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .w(u(190.))
-                            .h(u(30.))
-                            .row()
-                            .pl(u(8.))
-                            .rounded(px(7.))
-                            .bg(p.hover())
-                            .child(icon("search", 16.).text_color(p.faint))
-                            .child(Input::new(&self.log_box).appearance(false).px(u(6.)).cleanable(true)),
-                    ),
-            )
-            .child(self.log_lines(true, p, cx))
-            .into_any_element()
-    }
-
-    /// The lines that are chosen; `who`: with the names of those who wrote them.
-    pub fn log_lines(&self, who: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let site = self.site();
-        let none = match (self.lines.is_empty(), self.shown.is_empty(), &site.link) {
-            (true, _, Link::Up) if self.span.is_some() => Some("Nothing written then"),
-            (true, _, Link::Up) => Some("Nothing written yet"),
-            (false, true, _) => Some("No line has that"),
-            _ => None,
-        };
-        let names: Vec<SharedString> = site.at().map(|at| site.shorts[at].clone()).unwrap_or_default();
-        let longest = names.iter().map(|n| n.chars().count()).max().unwrap_or(0).min(18) as f32;
-        let pal = *p;
-        let list = uniform_list(
-            "lines",
-            self.shown.len(),
-            cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
-                range
-                    .filter_map(|i| Some((i, this.lines.get(*this.shown.get(i)?)?)))
-                    .map(|(i, l)| {
-                        let (text, hover) = (l.text.to_string(), pal.hover());
-                        div()
-                            .id(SharedString::from(format!("line-{i}")))
-                            .hover(move |s| s.bg(hover))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                                this.say("Copied the line".into(), String::new(), false, None, cx);
-                            }))
-                            .h(u(20.))
-                            .min_w_full()
-                            .flex()
-                            .px(u(22.))
-                            .whitespace_nowrap()
-                            .child(div().w(u(100.)).flex_shrink_0().text_color(pal.faint).child(l.when.clone()))
-                            .when(who, |d| {
-                                d.child(
-                                    div()
-                                        .w(u(longest * 7.3 + 18.))
-                                        .flex_shrink_0()
-                                        .truncate()
-                                        .text_color(pal.soft)
-                                        .children(names.get(l.who).cloned()),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_color(if l.trouble { pal.warn } else { pal.ink })
-                                    .child(l.text.clone()),
-                            )
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        )
-        // Long lines are read by moving sideways.
-        .with_width_from_item(self.longest)
-        .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-        .track_scroll(&self.log_list)
-        .size_full()
-        .font_family(theme::MONO)
-        .text(12.)
-        .line_height(u(20.));
-        div()
-            .flex_1()
-            .min_h_0()
-            .pb(u(10.))
-            .relative()
-            .child(list)
-            .when_some(none, |d, words| {
-                d.child(div().absolute().top(u(2.)).left(u(22.)).text_color(p.faint).child(words))
-            })
-            .into_any_element()
     }
 }
 

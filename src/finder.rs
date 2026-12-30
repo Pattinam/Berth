@@ -65,6 +65,8 @@ pub enum Go {
     Unit(usize, String),
     DeletePicked(Kind),
     SearchLogs,
+    /// The logs in the whole window, or back in their place.
+    FullLogs,
     SearchSettings,
     /// Text larger (1), smaller (-1), or of the usual size.
     Text(i8),
@@ -302,6 +304,11 @@ impl Berth {
             add("Stop fetching images", "x", None, Go::StopFetching);
         }
         add("Search the logs", "search", Some("/"), Go::SearchLogs);
+        if self.fills() {
+            add("Logs back in their place", "minimize", Some("Z"), Go::FullLogs);
+        } else if self.site().current().is_some() {
+            add("Logs in full size", "maximize", Some("Z"), Go::FullLogs);
+        }
         for (mode, name, sign) in [
             (Mode::Dark, "Dark theme", "moon"),
             (Mode::Light, "Light theme", "sun"),
@@ -435,6 +442,22 @@ impl Berth {
 
     fn offer(&mut self, items: Vec<Item>, words: String, window: &mut Window, cx: &mut Context<Self>) {
         self.find(Some(items), None, words, window, cx);
+    }
+
+    /// The projects of this computer, to go to another one.
+    pub fn offer_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let one = |q: &crate::projects::Project| Item {
+            name: q.name.clone().into(),
+            more: crate::projects::containers(q.boxes.len()).into(),
+            sign: Sign::Box(
+                if q.live() { State::Running } else { State::Stopped },
+                self.seen.colours.get(&q.name).copied().unwrap_or(0),
+            ),
+            key: None,
+            go: Go::Project(self.at, q.name.clone()),
+        };
+        let items = self.site().projects.iter().map(one).collect();
+        self.offer(items, "Logs of another project".into(), window, cx);
     }
 
     /// The box to write an image's name in.
@@ -654,6 +677,7 @@ impl Berth {
                 self.go_to(i, cx);
                 self.choose_box(&id, cx);
                 self.tab = crate::app::Tab::Settings;
+                self.full = false;
                 self.open_scroll.scroll_to_bottom();
                 self.open_box(cx);
             }
@@ -681,6 +705,14 @@ impl Berth {
                 self.turn_to(Page::Projects, cx);
                 self.tab = crate::app::Tab::Logs;
                 self.log_box.update(cx, |b, cx| b.focus(window, cx));
+            }
+            Go::FullLogs => {
+                // From another page they are only seen again.
+                let back = self.full && self.page != Page::Projects;
+                self.turn_to(Page::Projects, cx);
+                if !back {
+                    self.fill(cx);
+                }
             }
             Go::Quit => {
                 self.keep_window(window);

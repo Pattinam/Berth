@@ -220,21 +220,11 @@ impl Berth {
             .row()
             .gap(u(4.))
             .pl(u(12.))
-            .pr(u(22.))
+            .pr(u(if tab == Tab::Logs { 14. } else { 22. }))
             .border_t_1()
             .border_color(p.line)
             .child(tabs)
-            .when_some(self.span.filter(|_| tab == Tab::Logs), |d, (a, b)| {
-                let time = |ms| self.clock_of(ms);
-                d.child(
-                    chip("span-end", format!("{} to {}", time(a), time(b)), true, None, p, window, cx)
-                        .row()
-                        .gap(u(6.))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_span(None, cx)))
-                        .child(icon("x", 12.).text_color(p.soft))
-                        .test_support(),
-                )
-            })
+            .when(tab == Tab::Logs, |d| d.children(self.span_chip(p, window, cx)))
             .child(div().flex_1())
             .when(tab != Tab::Logs, |d| {
                 d.child(
@@ -271,7 +261,8 @@ impl Berth {
             .when(tab != Tab::Unit, |d| {
                 d.child(
                     div()
-                        .flex_shrink_0()
+                        .flex_shrink(1.)
+                        .min_w(u(60.))
                         .w(u(if wide > 460. { 170. } else { 132. }))
                         .h(u(30.))
                         .row()
@@ -286,7 +277,8 @@ impl Berth {
                                 .cleanable(true),
                         ),
                 )
-            });
+            })
+            .when(tab == Tab::Logs, |d| d.child(self.size_button(p, cx)));
         let body = match tab {
             Tab::Logs => self.log_lines(false, p, cx),
             Tab::Settings => self.settings_of(&c.id, p, cx),
@@ -304,7 +296,7 @@ impl Berth {
         panel.opacity(motion::lead(v)).ml(px(-10. * (1. - v))).mr(px(10. * (1. - v))).into_any_element()
     }
 
-    fn clock_of(&self, ms: i64) -> String {
+    pub fn clock_of(&self, ms: i64) -> String {
         let z = jiff::tz::TimeZone::system();
         jiff::Timestamp::from_millisecond(ms).map_or(String::new(), |t| {
             t.to_zoned(z).strftime(if self.range <= 5 { "%H:%M:%S" } else { "%H:%M" }).to_string()

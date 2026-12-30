@@ -3,6 +3,7 @@
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -22,6 +23,7 @@ use crate::{
     chrome, deck,
     doing::{Ask, Job, Notice, Of},
     finder::Finder,
+    logs::{Hold, Mark},
     machine::{Logs, Machine, News, Place},
     motion::Presence,
     own::{self, Own},
@@ -84,7 +86,10 @@ actions!(
         Larger,
         Smaller,
         UsualSize,
-        Shortcuts
+        Shortcuts,
+        FullLogs,
+        Oldest,
+        Newest
     ]
 );
 
@@ -138,6 +143,9 @@ pub fn keys(cx: &mut App) {
         KeyBinding::new("]", Later, k),
         KeyBinding::new("pagedown", PageDown, all),
         KeyBinding::new("pageup", PageUp, all),
+        KeyBinding::new("ctrl-home", Oldest, all),
+        KeyBinding::new("ctrl-end", Newest, all),
+        KeyBinding::new("z", FullLogs, k),
         // A question is answered by its own keys: an Enter held too long must not delete anything.
         KeyBinding::new("y", Yes, Some("Ask")),
         KeyBinding::new("n", No, Some("Ask")),
@@ -168,7 +176,7 @@ pub fn keys(cx: &mut App) {
 }
 
 /// The keys as Settings lists them.
-pub const KEYS: [(&str, &[&str]); 35] = [
+pub const KEYS: [(&str, &[&str]); 39] = [
     ("Move up and down", &["J", "K"]),
     ("Projects, containers", &["H", "L"]),
     ("First, last", &["G G", "Shift G"]),
@@ -182,6 +190,10 @@ pub const KEYS: [(&str, &[&str]); 35] = [
     ("Its logs, its settings, its unit", &["Tab"]),
     ("Show what is secret in its settings", &["V"]),
     ("An earlier or later stretch of its graph", &["[", "]"]),
+    ("Logs in full size, and back", &["Z"]),
+    ("There: another container, another project", &["H", "L", "Tab"]),
+    ("Oldest and newest line of the logs", &["Ctrl Home", "Ctrl End"]),
+    ("A page of the logs up or down", &["Page Up", "Page Down"]),
     ("Shell in the container", &["T"]),
     ("Its unit file, to change it", &["E"]),
     ("Folder of the project", &["F"]),
@@ -559,6 +571,18 @@ pub struct Berth {
     pub shown: Vec<usize>,
     /// Of what is shown, the longest line.
     pub longest: Option<usize>,
+    /// The same in small, for the scroll bar.
+    pub marks: Rc<[Mark]>,
+    /// So many lines came below while older ones were read.
+    pub unread: usize,
+    /// What was being read when the logs were read again.
+    pub hold: Option<Hold>,
+    /// The logs have the whole window.
+    pub full: bool,
+    /// Where the thumb of the scroll bar is held, from its top.
+    pub held: Option<f32>,
+    /// The pointer is on the scroll bar.
+    pub rail_lit: bool,
     pub only: Option<usize>,
     pub query: String,
     pub log_box: Entity<InputState>,
@@ -673,6 +697,12 @@ impl Berth {
             query: String::new(),
             log_box,
             log_list: UniformListScrollHandle::new(),
+            marks: Rc::default(),
+            unread: 0,
+            hold: None,
+            full: false,
+            held: None,
+            rail_lit: false,
             zone: jiff::tz::TimeZone::system(),
             slide: 0.,
             slid_for: None,
@@ -732,7 +762,7 @@ impl Berth {
                 InputEvent::Change => {
                     this.query = state.read(cx).value().to_lowercase();
                     this.sift();
-                    this.log_list.scroll_to_bottom();
+                    this.follow_logs();
                     cx.notify();
                 }
                 InputEvent::PressEnter { .. } => window.focus(&this.focus.clone(), cx),
@@ -882,6 +912,7 @@ impl Berth {
         self.shelf_at = 0;
         self.keep_seen();
         self.follow_box();
+        self.aim();
         self.link(cx);
         self.look_closely();
         self.read_stores(false);
@@ -965,6 +996,7 @@ impl Berth {
     pub fn hear(&mut self, all: Vec<Wire>, cx: &mut Context<Self>) {
         let mut said = false;
         let mut news = false;
+        let (mut came, mut went) = (0, 0);
         for w in all {
             match w {
                 Wire::News(key, n) => {
@@ -973,8 +1005,15 @@ impl Berth {
                 Wire::Said(reading, who, line) if reading == self.reading => {
                     if std::mem::take(&mut self.anew) {
                         self.lines.clear();
+                        if self.hold.is_none() {
+                            self.unread = 0;
+                        }
                     }
-                    self.line(who, line);
+                    // What is read again is not new.
+                    let known = self.hold.as_ref().is_some_and(|h| line.at <= h.last);
+                    let (new, old) = self.line(who, line);
+                    came += usize::from(new && !known);
+                    went += usize::from(old);
                     said = true;
                 }
                 Wire::Said(..) => {}
@@ -1049,13 +1088,19 @@ impl Berth {
         if said {
             let end = self.log_list.is_scrolled_to_end().unwrap_or(true);
             self.sift();
-            if end {
-                self.log_list.scroll_to_bottom();
+            if self.hold_logs() {
+                self.unread += came;
+            } else if end {
+                self.follow_logs();
+            } else {
+                self.unread = (self.unread + came).min(self.shown.len());
+                self.stay(went);
             }
         }
         if news {
             self.meet(cx);
             self.follow_box();
+            self.aim();
             self.read_logs(cx);
             self.look_closely();
             crate::home::tell(self.in_short(), cx);
@@ -1296,13 +1341,15 @@ impl Berth {
         if of == self.log_of && self.span == self.log_span {
             return;
         }
-        if of == self.log_of && self.still {
+        let same = of.iter().map(|x| &x.0).eq(self.log_of.iter().map(|x| &x.0));
+        if same && !of.is_empty() && self.still {
             // The demo has written all it has.
-            self.log_span = self.span;
+            (self.log_of, self.log_span) = (of, self.span);
             return;
         }
-        let same = |a: &[(String, i64)], b: &[(String, i64)]| a.iter().map(|x| &x.0).eq(b.iter().map(|x| &x.0));
-        if !same(&of, &self.log_of) {
+        // One of them started again: whoever reads older lines is not taken away from them.
+        self.hold = if same && self.span == self.log_span { self.held_logs() } else { None };
+        if !same {
             // Another project's lines are not left standing under this one's name.
             self.lines.clear();
             self.shown.clear();
@@ -1347,10 +1394,14 @@ impl Berth {
         if self.still {
             self.demo_logs();
         }
-        self.log_list.scroll_to_bottom();
+        if self.hold.is_none() {
+            self.follow_logs();
+        }
     }
 
-    pub fn line(&mut self, who: usize, said: Said) {
+    /// Takes in a line. Whether it is one of those that are shown, and whether the oldest, which
+    /// made way for it, was.
+    pub fn line(&mut self, who: usize, said: Said) -> (bool, bool) {
         let today = jiff::Timestamp::now().to_zoned(self.zone.clone()).date();
         let line = Line {
             at: said.at,
@@ -1361,25 +1412,24 @@ impl Berth {
         };
         // Mostly the newest; but each container is read by itself, and their old lines mix.
         let i = self.lines.partition_point(|l| l.at <= line.at);
+        let new = self.fits(&line);
         self.lines.insert(i, line);
-        if self.lines.len() > LINES {
-            self.lines.pop_front();
-        }
+        let old = if self.lines.len() > LINES { self.lines.pop_front() } else { None };
+        (new, old.is_some_and(|l| self.fits(&l)))
+    }
+
+    /// Whether a line is of those that were asked for.
+    fn fits(&self, l: &Line) -> bool {
+        self.only.is_none_or(|o| l.who == o)
+            && self.span.is_none_or(|(a, b)| (a..=b).contains(&l.at))
+            && (self.query.is_empty() || l.text.to_lowercase().contains(&self.query))
     }
 
     /// Chooses the lines to show.
     pub fn sift(&mut self) {
-        let (only, query, span) = (self.only, self.query.as_str(), self.span);
-        self.shown = self
-            .lines
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| only.is_none_or(|o| l.who == o))
-            .filter(|(_, l)| span.is_none_or(|(a, b)| (a..=b).contains(&l.at)))
-            .filter(|(_, l)| query.is_empty() || l.text.to_lowercase().contains(query))
-            .map(|(i, _)| i)
-            .collect();
+        self.shown = (0..self.lines.len()).filter(|i| self.fits(&self.lines[*i])).collect();
         self.longest = (0..self.shown.len()).max_by_key(|i| self.lines[self.shown[*i]].text.len());
+        self.marks = self.shown.iter().map(|i| Mark::of(&self.lines[*i])).collect();
     }
 
     // ---- the open container ---------------------------------------------------------------------
@@ -1414,7 +1464,7 @@ impl Berth {
             self.span = None;
             self.reveal.clear();
             self.sift();
-            self.log_list.scroll_to_bottom();
+            self.follow_logs();
         }
     }
 
@@ -1422,7 +1472,7 @@ impl Berth {
         self.span = span;
         self.read_logs(cx);
         self.sift();
-        self.log_list.scroll_to_bottom();
+        self.follow_logs();
         cx.notify();
     }
 
@@ -1479,8 +1529,9 @@ impl Berth {
 
     pub fn show_only(&mut self, who: Option<usize>, cx: &mut Context<Self>) {
         self.only = who;
+        self.aim();
         self.sift();
-        self.log_list.scroll_to_bottom();
+        self.follow_logs();
         cx.notify();
     }
 
@@ -1496,6 +1547,7 @@ impl Berth {
             self.keep_seen();
             self.rows_scroll.scroll_to_item(0);
             self.follow_box();
+            self.aim();
             self.read_logs(cx);
             self.look_closely();
         }
@@ -1518,6 +1570,9 @@ impl Berth {
         self.follow_box();
         self.read_logs(cx);
         self.pane = Pane::Boxes;
+        if self.full {
+            self.show_only(Some(row), cx);
+        }
         self.rows_scroll.scroll_to_item(row);
         cx.notify();
     }
@@ -1596,6 +1651,8 @@ impl Berth {
                 self.page = Page::Projects;
             }
             self.picked.clear();
+        } else if self.fills() {
+            self.fill(cx);
         } else if self.span.is_some() {
             self.set_span(None, cx);
         } else if self.drawer {
@@ -1649,6 +1706,7 @@ fn when(c: &Container) -> i64 {
 
 impl Render for Berth {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.see_logs();
         let p = theme::colors(cx);
         let round = chrome::corners(window);
         self.watch_itself(cx);
@@ -1674,19 +1732,43 @@ impl Render for Berth {
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Down, _, cx| this.step_down(cx)))
             .on_action(cx.listener(|this, _: &Up, _, cx| this.step_up(cx)))
-            .on_action(cx.listener(|this, _: &First, _, cx| this.step(|_, _| 0, cx)))
-            .on_action(cx.listener(|this, _: &Last, _, cx| this.step(|_, n| n - 1, cx)))
+            .on_action(cx.listener(|this, _: &First, _, cx| match this.fills() {
+                true => this.show_oldest(cx),
+                false => this.step(|_, _| 0, cx),
+            }))
+            .on_action(cx.listener(|this, _: &Last, _, cx| match this.fills() {
+                true => this.show_newest(cx),
+                false => this.step(|_, n| n - 1, cx),
+            }))
+            .on_action(cx.listener(|this, _: &FullLogs, _, cx| this.fill(cx)))
+            .on_action(cx.listener(|this, _: &Oldest, _, cx| {
+                if this.on_logs() {
+                    this.show_oldest(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Newest, _, cx| {
+                if this.on_logs() {
+                    this.show_newest(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &Left, _, cx| {
+                if this.fills() {
+                    return this.next_log(-1, cx);
+                }
                 this.pane = Pane::Projects;
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Right, _, cx| {
+                if this.fills() {
+                    return this.next_log(1, cx);
+                }
                 this.pane = Pane::Boxes;
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Enter, _, cx| {
                 if let Page::Store(_) = this.page {
                     this.pick_this(cx);
+                } else if this.fills() {
                 } else if this.pane == Pane::Projects {
                     this.pane = Pane::Boxes;
                     cx.notify();
@@ -1723,9 +1805,11 @@ impl Render for Berth {
             .on_action(cx.listener(|this, _: &Projects, _, cx| this.turn_to(Page::Projects, cx)))
             .on_action(cx.listener(|this, _: &Images, _, cx| this.turn_to(Page::Store(Kind::Images), cx)))
             .on_action(cx.listener(|this, _: &Volumes, _, cx| this.turn_to(Page::Store(Kind::Volumes), cx)))
-            .on_action(cx.listener(|this, _: &NextTab, _, cx| {
-                this.next_tab(cx);
-            }))
+            .on_action(cx.listener(
+                |this, _: &NextTab, _, cx| {
+                    if this.fills() { this.next_project(cx) } else { this.next_tab(cx) }
+                },
+            ))
             .on_action(cx.listener(|this, _: &Pick, _, cx| this.pick_this(cx)))
             .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy_picked(cx)))
             .on_action(cx.listener(|this, _: &Reveal, _, cx| this.reveal_all(cx)))
@@ -1801,6 +1885,7 @@ impl Render for Berth {
             .text_color(p.ink)
             .child(self.bar(&p, window, cx))
             .map(|d| match self.page {
+                Page::Projects if self.fills() => d.child(self.full_logs(&p, window, cx)),
                 Page::Projects => {
                     let rest = f32::from(self.width(window)) / theme::scale() - 40. - 276. - 12.;
                     let drawer = self.drawer && self.row().is_some();
@@ -1858,7 +1943,7 @@ impl Berth {
         match self.page {
             _ if self.settings.is_some() => &self.settings_box,
             Page::Store(_) => &self.shelf_box,
-            Page::Projects if self.drawer && self.tab_on() == Tab::Settings => &self.detail_box,
+            Page::Projects if self.drawer && self.tab_on() == Tab::Settings && !self.full => &self.detail_box,
             Page::Projects => &self.log_box,
         }
         .clone()
@@ -1881,7 +1966,7 @@ impl Berth {
         let of = match self.page {
             _ if self.settings.is_some() => self.settings_scroll.clone(),
             Page::Store(_) => self.shelf_list.0.borrow().base_handle.clone(),
-            Page::Projects if self.drawer && self.tab_on() != Tab::Logs => self.drawer_scroll.clone(),
+            Page::Projects if !self.on_logs() => self.drawer_scroll.clone(),
             Page::Projects => self.log_list.0.borrow().base_handle.clone(),
         };
         let (at, high, most) = (of.offset(), of.bounds().size.height, of.max_offset().y);
@@ -1915,10 +2000,22 @@ impl Berth {
     }
 
     fn step_down(&mut self, cx: &mut Context<Self>) {
-        if self.finder.is_some() { self.finder_step(1, cx) } else { self.step(|i, _| i + 1, cx) }
+        if self.finder.is_some() {
+            self.finder_step(1, cx)
+        } else if self.fills() {
+            self.scroll_logs(3., cx)
+        } else {
+            self.step(|i, _| i + 1, cx)
+        }
     }
 
     fn step_up(&mut self, cx: &mut Context<Self>) {
-        if self.finder.is_some() { self.finder_step(-1, cx) } else { self.step(|i, _| i.saturating_sub(1), cx) }
+        if self.finder.is_some() {
+            self.finder_step(-1, cx)
+        } else if self.fills() {
+            self.scroll_logs(-3., cx)
+        } else {
+            self.step(|i, _| i.saturating_sub(1), cx)
+        }
     }
 }
