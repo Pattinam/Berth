@@ -84,20 +84,20 @@ impl Tray for Item {
         ToolTip { title: "Berth".into(), description: self.lines.join(", "), ..Default::default() }
     }
 
-    fn activate(&mut self, _: i32, _: i32) {
-        self.ask(Asked::Turn(ksni::current_xdg_activation_token()));
+    fn activate(&mut self, _: i32, _: i32, leave: Option<String>) {
+        self.ask(Asked::Turn(leave));
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let open = StandardItem {
             label: "Open Berth".into(),
-            activate: Box::new(|this: &mut Self| this.ask(Asked::Show(ksni::current_xdg_activation_token()))),
+            activate: Box::new(|this: &mut Self, leave| this.ask(Asked::Show(leave))),
             ..Default::default()
         };
         let quit = StandardItem {
             label: "Quit".into(),
             shortcut: vec![vec!["Control".into(), "Q".into()]],
-            activate: Box::new(|this: &mut Self| this.ask(Asked::Quit)),
+            activate: Box::new(|this: &mut Self, _| this.ask(Asked::Quit)),
             ..Default::default()
         };
         let mut all = vec![open.into(), MenuItem::Separator];
@@ -113,11 +113,11 @@ impl Tray for Item {
         all
     }
 
-    fn watcher_online(&self) {
+    fn tray_available(&self) {
         self.panel(true);
     }
 
-    fn watcher_offline(&self, _: ksni::OfflineReason) -> bool {
+    fn tray_unavailable(&self, _: ksni::Error) -> bool {
         self.panel(false);
         // It stays registered, and comes back with the panel.
         true

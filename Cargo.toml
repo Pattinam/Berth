@@ -40,7 +40,7 @@ strip = true
 
 # The tray, and coming to the front with the leave of whoever the user pressed. GPUI brings all but the first.
 [target.'cfg(target_os = "linux")'.dependencies]
-ksni = { version = "0.3", features = ["blocking"] }
+ksni = { version = "0.4", features = ["blocking"] }
 raw-window-handle = "0.6"
 wayland-backend = { version = "0.3", features = ["client_system"] }
 wayland-client = "0.31"
