@@ -376,7 +376,7 @@ impl Berth {
         out
     }
 
-    fn on_box(&self) -> bool {
+    pub fn on_box(&self) -> bool {
         self.pane == crate::app::Pane::Boxes
     }
 

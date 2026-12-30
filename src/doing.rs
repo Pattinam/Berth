@@ -14,6 +14,7 @@ use crate::{
     app::{Berth, Page, Tab, Wire},
     away, chrome,
     finder::Go,
+    hint::Hint as _,
     machine::Machine,
     motion,
     podman::{Container, State},
@@ -385,7 +386,7 @@ impl Berth {
                 div()
                     .id("notice-close")
                     .role(Role::Button)
-                    .aria_label("Close")
+                    .hint("Close", None)
                     .flex_shrink_0()
                     .size(u(28.))
                     .middle()

@@ -13,6 +13,7 @@ use gpui_kit::{
 
 use crate::{
     app::{Berth, Link, Page},
+    hint::Hint as _,
     podman::{Container, State},
     stores::{Kind, Stores},
     theme::{self, Palette, Words as _, button, icon, key, mix, u},
@@ -237,7 +238,9 @@ impl Berth {
         let all = if wide > 1060. { "Choose all without a name" } else { "All without a name" };
         let newer = site.newer.len();
         let fetch = (kind == Kind::Images).then(|| {
-            let say = |t: String| (wide > 1060.).then(|| t.into());
+            // Its key is on each of them; its words only where there is room.
+            let bare = wide <= 1060.;
+            let say = |t: String| (!bare).then(|| t.into());
             let look = if newer == 0 { "Look for newer ones".to_owned() } else { format!("Fetch {newer} newer") };
             div()
                 .flex_shrink_0()
@@ -246,6 +249,7 @@ impl Berth {
                 .child(
                     button("get-image", Some("arrow-down"), say("Get an image".into()), false, p)
                         .aria_label("Get an image")
+                        .when(bare, |d| d.hint("Get an image", None))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_get(window, cx)))
                         .child(key("A", p))
                         .test_support(),
@@ -253,13 +257,15 @@ impl Berth {
                 .child(
                     button("build-image", Some("hammer"), say("Build".into()), false, p)
                         .aria_label("Build an image")
+                        .when(bare, |d| d.hint("Build an image", None))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_recipes(window, cx)))
                         .child(key("B", p))
                         .test_support(),
                 )
                 .child(
                     button("newer-images", Some("refresh-cw"), say(look.clone()), newer > 0, p)
-                        .aria_label(look)
+                        .aria_label(look.clone())
+                        .when(bare, |d| d.hint(look, None))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.newer(cx)))
                         .child(if newer > 0 { div().opacity(0.7).text(11.5).child("N") } else { key("N", p) })
                         .test_support(),
@@ -545,7 +551,7 @@ impl Berth {
                     div()
                         .id(SharedString::from(format!("run-image-{i}")))
                         .role(Role::Button)
-                        .aria_label(format!("Run {}", r.name))
+                        .hint(format!("Run {}", r.name), at.then_some("R"))
                         .w(u(RUN))
                         .h(u(28.))
                         .flex_shrink_0()

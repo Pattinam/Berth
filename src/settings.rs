@@ -14,6 +14,7 @@ use crate::{
     bar::segment,
     chrome,
     drawer::steps,
+    hint::Hint as _,
     motion::{self, Spot},
     own,
     prefs::{self, Mode, Motion, Prefs, Rows, Tray},
@@ -823,7 +824,7 @@ impl Berth {
         let close = div()
             .id("settings-close")
             .role(Role::Button)
-            .aria_label("Close the settings")
+            .hint("Close the settings", Some("Esc"))
             .size(u(32.))
             .middle()
             .rounded(px(8.))

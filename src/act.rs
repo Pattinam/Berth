@@ -37,6 +37,16 @@ impl What {
         }
     }
 
+    /// The key that does it with what is chosen.
+    pub fn key(self) -> Option<&'static str> {
+        Some(match self {
+            What::Start | What::Stop => "S",
+            What::Restart => "R",
+            What::Pause | What::Resume => "P",
+            What::Delete => "D",
+        })
+    }
+
     pub fn sign(self) -> &'static str {
         match self {
             What::Start | What::Resume => "play",

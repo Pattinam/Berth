@@ -14,6 +14,7 @@ use crate::{
     doing::Ask,
     doing::Of,
     finder::Go,
+    hint::Hint as _,
     machine::Machine,
     motion,
     podman::{Container, Image},
@@ -134,7 +135,7 @@ pub fn stop_sign(id: &'static str, p: &Palette) -> Stateful<Div> {
     div()
         .id(id)
         .role(Role::Button)
-        .aria_label("Stop")
+        .hint("Stop", None)
         .flex_shrink_0()
         .size(u(28.))
         .middle()

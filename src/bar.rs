@@ -10,6 +10,7 @@ use crate::{
     app::{Berth, Link, Page, Pane},
     chrome,
     deck::{self, Look, Pile},
+    hint::Hint as _,
     motion::{self, Spot},
     podman::State,
     stores::Kind,
@@ -187,6 +188,7 @@ impl Berth {
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_finder(window, cx)))
             .child(icon("search", 17.).text_color(p.faint))
+            .when(tight, |d| d.hint("Find anything, or run a command", Some("Ctrl P")))
             .when(!tight, |d| {
                 d.child(div().rest().truncate().child("Find anything, or run a command")).child(key("Ctrl P", p))
             });
@@ -194,7 +196,7 @@ impl Berth {
         let settings = div()
             .id("settings")
             .role(Role::Button)
-            .aria_label("Settings")
+            .hint("Settings", Some("Ctrl ,"))
             .size(u(32.))
             .middle()
             .rounded(px(8.))

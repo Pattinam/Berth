@@ -14,6 +14,7 @@ use crate::{
     app::{Berth, Graph, Point, Tab},
     bar::{chip, chips},
     doing::Of,
+    hint::Hint as _,
     motion::{self, Spot},
     podman::{self, Details, State},
     theme::{Palette, Words as _, button, icon, key, u},
@@ -66,7 +67,7 @@ impl Berth {
         let act = |what: What, words: &'static str, cx: &mut Context<Self>| {
             let id = id.clone();
             button(SharedString::from(format!("open-{}", what.name())), Some(what.sign()), None, false, p)
-                .aria_label(words)
+                .hint(words, self.key_of(&c, what))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.want(this.at, what, Of::Box(id.clone()), cx);
                 }))
@@ -101,7 +102,7 @@ impl Berth {
                 let open = a.clone();
                 d.child(
                     button("open-address", Some("external-link"), (wide > 460.).then(|| a.clone().into()), false, p)
-                        .aria_label(format!("Open {a}"))
+                        .hint(format!("Open {a}"), None)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_address(&open, cx)))
                         .test_support(),
                 )
@@ -109,7 +110,7 @@ impl Berth {
             .when(up, |d| {
                 d.child(
                     button("open-shell", Some("terminal"), None, false, p)
-                        .aria_label("Shell in the container")
+                        .hint("Shell in the container", Some("T"))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.shell(cx)))
                         .test_support(),
                 )
@@ -125,7 +126,7 @@ impl Berth {
                 div()
                     .id("open-close")
                     .role(Role::Button)
-                    .aria_label("Close")
+                    .hint("Close", Some("Esc"))
                     .size(u(34.))
                     .middle()
                     .rounded(px(8.))
@@ -532,7 +533,7 @@ impl Berth {
                                 div()
                                     .id(SharedString::from(format!("see-{name}")))
                                     .role(Role::Button)
-                                    .aria_label(format!("Show {name}"))
+                                    .hint(format!("Show {name}"), None)
                                     .flex_shrink_0()
                                     .px(u(4.))
                                     .rounded(px(5.))

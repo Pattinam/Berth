@@ -13,6 +13,7 @@ use crate::{
     app::{Berth, Link, Pane, TRACE},
     bar::glyph,
     doing::Of,
+    hint::Hint as _,
     podman::{Container, State},
     prefs::Rows,
     theme::{Palette, Words as _, button, icon, u},
@@ -168,7 +169,7 @@ impl Berth {
         let head = head.when(behind > 0 && going == 0, |d| {
             d.child(
                 button("project-anew", Some("arrow-down"), words.then(|| "Newer image".into()), false, p)
-                    .aria_label(format!("{behind} run an older image. Make {name} anew"))
+                    .hint(format!("{behind} run an older image. Make {name} anew"), (!words).then_some("N"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.newer(cx)))
                     .when(words, |d| d.child(crate::theme::key("N", p)))
                     .test_support(),
@@ -183,7 +184,8 @@ impl Berth {
                 false,
                 p,
             )
-            .aria_label(long)
+            // The keys mean the project only while the cursor is on it.
+            .when(!words, |d| d.hint(long, what.key().filter(|_| !self.on_box())))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.want(this.at, what, Of::Project(name.clone()), cx);
             }))
@@ -217,7 +219,7 @@ impl Berth {
         }
         .child(
             button("project-more", Some("more"), None, false, p)
-                .aria_label("Everything that can be done with it")
+                .hint("Everything that can be done with it", (!self.on_box()).then_some("."))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.pane = Pane::Projects;
                     this.open_menu(window, cx);
@@ -391,7 +393,7 @@ impl Berth {
         div()
             .id(SharedString::from(format!("open-{}", c.name)))
             .role(Role::Button)
-            .aria_label(format!("Open {name}"))
+            .hint(format!("Open {name}"), (on && self.on_box()).then_some("Enter"))
             .flex_shrink_0()
             .size(u(28.))
             .ml(u(4.))
@@ -417,11 +419,11 @@ impl Berth {
             return cell.into_any_element();
         }
         let hover = p.line;
-        let one = |id: &'static str, sign: &'static str, words: &'static str| {
+        let one = |id: &'static str, sign: &'static str, words: &'static str, key: Option<&'static str>| {
             div()
                 .id(id)
                 .role(Role::Button)
-                .aria_label(words)
+                .hint(words, key)
                 .size(u(28.))
                 .middle()
                 .rounded(px(7.))
@@ -430,7 +432,7 @@ impl Berth {
         };
         let act = |id: &'static str, what: What, cx: &mut Context<Self>| {
             let of = c.id.clone();
-            one(id, what.sign(), what.name())
+            one(id, what.sign(), what.name(), self.key_of(c, what))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.want(this.at, what, Of::Box(of.clone()), cx);
@@ -440,7 +442,7 @@ impl Berth {
         match c.state {
             State::Running => cell
                 .child(
-                    one("row-shell", "terminal", "Shell in the container")
+                    one("row-shell", "terminal", "Shell in the container", Some("T"))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             cx.stop_propagation();
                             this.shell(cx);
@@ -453,6 +455,13 @@ impl Berth {
             _ => cell.child(act("row-start", What::Start, cx)),
         }
         .into_any_element()
+    }
+
+    /// The key that does this with the container, if the cursor is on it.
+    pub fn key_of(&self, c: &Container, what: What) -> Option<&'static str> {
+        // A paused one goes on with S, and does not stop.
+        let other = c.state == State::Paused && what == What::Stop;
+        what.key().filter(|_| self.on_box() && !other)
     }
 
     fn address_of(&self, c: &Container, id: &str, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
