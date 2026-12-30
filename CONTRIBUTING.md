@@ -34,6 +34,8 @@ goes the same way: a thread does it, and tells each `Step`.
     cargo clippy --all-targets -- -D warnings
     cargo test
 
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org): `feat: …`, `fix: …`, `docs: …`.
+
 The tests press keys and click in a window without a screen, and need no Podman. If the change can be seen, take the
 pictures again and look at them:
 
