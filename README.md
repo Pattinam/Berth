@@ -3,7 +3,7 @@
 A fast desktop app for [Podman](https://podman.io) containers, grouped by project, on this computer and on others
 you reach by SSH.
 
-![Berth with three projects: each is a stack of boxes, one box for every 32 MB of memory](design/now/1-projects.png)
+![Berth with three projects: each is a stack of boxes, one box for every 32 MB of memory](design/projects.png)
 
 Each project is a stack on the deck, and one box is 32 MB of memory. Solid runs, striped is starting or stopping,
 outlined is stopped. Below are the project's containers, with processor, memory, address and logs, all live.
@@ -33,7 +33,7 @@ outlined is stopped. Below are the project's containers, with processor, memory,
   while they are stopped, though Podman forgets them. A container shows its unit file beside its logs. `e` changes it:
   Quadlet checks what you wrote before anything is saved.
 
-![One container open: its figures, a graph of the last hour, and its logs](design/now/8-container.png)
+![One container open: its figures, a graph of the last hour, and its logs](design/container.png)
 
 Stopping can be undone with one key. Deleting always asks, and so does stopping a whole project on another computer.
 There is no button that deletes all volumes.

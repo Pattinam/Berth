@@ -2,7 +2,7 @@
 
 A desktop app for Podman containers, grouped by project, on this laptop and on another computer.
 Written in Rust (GPUI), and once more in Blood from this same design. **(owner)** marks a decision by the owner.
-Pictures: `design/now/*.png`, taken by the tests from the demo (`cargo test pictures -- --ignored`). Its projects are invented.
+Pictures: `design/now/*.png`, taken by the tests from the demo (`cargo test pictures -- --ignored`) and not kept in Git. Its projects are invented.
 
 ## What it does
 - Manages each project as a whole, or any of its containers. (owner)
