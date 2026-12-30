@@ -1438,7 +1438,7 @@ impl Berth {
     /// Takes in a line. Whether it is one of those that are shown, and whether the oldest, which
     /// made way for it, was.
     pub fn line(&mut self, who: usize, said: Said) -> (bool, bool) {
-        let today = jiff::Timestamp::now().to_zoned(self.zone.clone()).date();
+        let today = jiff::Timestamp::now().to_zoned_datetime(self.zone.clone()).date();
         let line = Line {
             at: said.at,
             who,

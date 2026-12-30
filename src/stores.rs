@@ -126,7 +126,7 @@ pub fn copies(computer: &str) -> Option<PathBuf> {
 /// whole, and never takes the place of an older one.
 pub fn copy(socket: &Path, name: &str, folder: &Path) -> io::Result<PathBuf> {
     fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
-    let when = jiff::Zoned::now().strftime("%Y-%m-%d-%H%M%S").to_string();
+    let when = jiff::ZonedDateTime::now().strftime("%Y-%m-%d-%H%M%S").to_string();
     let short = if name.len() == 64 { &name[..12] } else { name };
     let to = folder.join(format!("{}-{when}.tar", short.replace('/', "-")));
     let part = to.with_extension("tar.part");

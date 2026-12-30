@@ -144,7 +144,7 @@ pub fn trouble(text: &str) -> bool {
 /// The time of a line: of today by the clock, of another day with its date.
 pub fn clock(ms: i64, zone: &jiff::tz::TimeZone, today: jiff::civil::Date) -> String {
     let Ok(t) = jiff::Timestamp::from_millisecond(ms) else { return String::new() };
-    let t = t.to_zoned(zone.clone());
+    let t = t.to_zoned_datetime(zone.clone());
     if t.date() == today { t.strftime("%H:%M:%S").to_string() } else { t.strftime("%-d %b %H:%M").to_string() }
 }
 

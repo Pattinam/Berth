@@ -300,7 +300,7 @@ impl Berth {
     pub fn clock_of(&self, ms: i64) -> String {
         let z = jiff::tz::TimeZone::system();
         jiff::Timestamp::from_millisecond(ms).map_or(String::new(), |t| {
-            t.to_zoned(z).strftime(if self.range <= 5 { "%H:%M:%S" } else { "%H:%M" }).to_string()
+            t.to_zoned_datetime(z).strftime(if self.range <= 5 { "%H:%M:%S" } else { "%H:%M" }).to_string()
         })
     }
 

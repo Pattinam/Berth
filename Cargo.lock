@@ -731,7 +731,7 @@ dependencies = [
  "gpui-kit",
  "gpui_renderer_wgpu",
  "image",
- "jiff 0.2.46",
+ "jiff 1.1.1",
  "ksni",
  "libc",
  "raw-window-handle",
