@@ -5,6 +5,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
     # Also what comes with our own dependencies, and stands in Cargo.lock only.
     allow:
       - dependency-type: all
@@ -20,6 +23,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
     groups:
       actions:
         patterns: ["*"]
