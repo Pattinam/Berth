@@ -1,4 +1,6 @@
 target/
 
-# The first mock-ups show the names of real projects. Pictures for everyone are in design/now, from the demo.
+# The first mock-ups show the names of real projects.
 design/first/
+# Pictures of every screen, which the tests take from the demo. Each new set would stay in the history for good.
+design/now/

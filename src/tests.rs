@@ -95,15 +95,39 @@ impl Desk {
         self.with(|b, _, _| b.site().project.clone().unwrap_or_default())
     }
 
-    fn shot(&mut self, name: &str) {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/design/now");
-        std::fs::create_dir_all(dir).unwrap();
+    fn picture(&mut self) -> image::RgbaImage {
         // What moves comes to rest first: it goes by the clock on the wall.
         self.act(|_, _| {});
         std::thread::sleep(std::time::Duration::from_millis(260));
         self.act(|_, _| {});
-        let picture = self.cx.capture_screenshot(self.window).unwrap();
-        picture.save(format!("{dir}/{name}.png")).unwrap();
+        self.cx.capture_screenshot(self.window).unwrap()
+    }
+
+    fn shot(&mut self, name: &str) {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/design/now");
+        std::fs::create_dir_all(dir).unwrap();
+        self.picture().save(format!("{dir}/{name}.png")).unwrap();
+    }
+
+    /// One picture for the README: light on its left, dark on its right.
+    fn both(&mut self, name: &str) {
+        self.with(|b, _, cx| b.change(cx, |p| p.mode = Mode::Light));
+        let mut all = self.picture();
+        self.with(|b, _, cx| b.change(cx, |p| p.mode = Mode::Dark));
+        let dark = self.picture();
+        let (w, h) = (all.width() as f32, all.height() as f32);
+        for (x, y, dot) in all.enumerate_pixels_mut() {
+            // The edge leans to the right at its top.
+            let edge = w * 0.5 + (0.5 - y as f32 / h) * w * 0.16;
+            let part = (x as f32 - edge + 0.5).clamp(0., 1.);
+            let other = dark.get_pixel(x, y);
+            for i in 0..3 {
+                dot.0[i] = (dot.0[i] as f32 * (1. - part) + other.0[i] as f32 * part).round() as u8;
+            }
+        }
+        let small = image::imageops::resize(&all, 1920, 1200, image::imageops::FilterType::Lanczos3);
+        let small = image::DynamicImage::ImageRgba8(small).into_rgb8();
+        small.save(format!("{}/design/{name}.png", env!("CARGO_MANIFEST_DIR"))).unwrap();
     }
 }
 
@@ -1704,6 +1728,17 @@ fn every_size_and_state_can_be_drawn() {
         }
         d.press("escape ctrl-p");
     }
+}
+
+#[test]
+#[ignore = "writes the two pictures of the README"]
+fn for_the_readme() {
+    let mut d = Desk::new();
+    d.press("l j j");
+    d.both("projects");
+    d.press("enter");
+    d.click("range-60");
+    d.both("container");
 }
 
 #[test]

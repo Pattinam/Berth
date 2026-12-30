@@ -37,7 +37,8 @@ goes the same way: a thread does it, and tells each `Step`.
 The tests press keys and click in a window without a screen, and need no Podman. If the change can be seen, take the
 pictures again and look at them:
 
-    cargo test pictures -- --ignored          # writes design/now/
+    cargo test pictures -- --ignored          # every screen, to design/now/, which Git ignores
+    cargo test for_the_readme -- --ignored    # the two pictures of the README: only when they are out of date
 
 If it starts, stops or deletes something, try it on containers made for that, in a Podman of their own:
 
