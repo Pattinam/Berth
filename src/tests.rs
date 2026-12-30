@@ -286,15 +286,232 @@ fn a_container_opens_beside_the_list_and_the_keys_go_on() {
     assert_eq!(d.project(), "printer");
 }
 
+/// Bakery with 24 containers.
+fn many_boxes(d: &mut Desk) {
+    let News::Listing { all, empty } = demo::listing("", false, 1_800_000_000) else { unreachable!() };
+    let more = all[..5].iter().cycle().take(19).enumerate().map(|(i, c)| {
+        let mut c = c.clone();
+        (c.id, c.name) = (format!("{}-{i}", c.id), format!("bakery-shop{:02}-1", i + 1));
+        c
+    });
+    let all = more.chain(all.iter().cloned()).collect();
+    d.with(|b, _, cx| b.hear(vec![Wire::News(String::new(), News::Listing { all, empty })], cx));
+}
+
+/// Where the logs are.
+fn log_place(d: &mut Desk) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    d.act(|_, _| {});
+    d.with(|b, _, _| b.log_list.0.borrow().base_handle.bounds())
+}
+
 #[test]
-fn a_click_opens_a_container() {
+fn a_click_never_moves_the_logs() {
     let mut d = Desk::new();
+    d.with(|b, _, cx| b.change(cx, |p| p.motion = crate::prefs::Motion::Off));
+    let now = |d: &mut Desk| d.with(|b, _, _| (b.drawer, b.only, b.row()));
+    let wide = log_place(&mut d);
     d.click("box-bakery-web-1");
-    assert_eq!(d.with(|b, _, _| (b.drawer, b.only, b.pane)), (true, Some(2), Pane::Boxes));
+    assert_eq!((now(&mut d), log_place(&mut d)), ((false, Some(2), Some(2)), wide));
     d.click("box-bakery-mongodb-1");
-    assert_eq!(d.with(|b, _, _| (b.drawer, b.only)), (true, Some(1)), "the open one makes way");
+    assert_eq!((now(&mut d), log_place(&mut d)), ((false, Some(1), Some(1)), wide), "the next one, just there");
+    d.press("j j");
+    assert_eq!((now(&mut d), log_place(&mut d)), ((false, Some(3), Some(3)), wide), "by key too");
+    d.click("logs-4");
+    assert_eq!(now(&mut d), (false, Some(4), Some(4)), "the list shows whose they are");
+    d.press("escape k");
+    assert_eq!(now(&mut d), (false, None, Some(3)), "those of all stay those of all");
+    // Open, it is the same: another one takes its place, and it stays open.
+    d.click("open-bakery-web-1");
+    let beside = log_place(&mut d);
+    assert_eq!(now(&mut d), (true, Some(2), Some(2)));
+    assert_ne!(beside, wide);
+    d.click("box-bakery-mongodb-1");
+    assert_eq!((now(&mut d), log_place(&mut d)), ((true, Some(1), Some(1)), beside));
     d.click("open-close");
-    assert_eq!(d.with(|b, _, _| (b.drawer, b.only)), (false, None));
+    assert_eq!((now(&mut d), log_place(&mut d)), ((false, None, Some(1)), wide));
+}
+
+#[test]
+fn the_logs_are_dragged_higher_and_lower() {
+    let mut d = Desk::new();
+    d.with(|b, _, cx| b.change(cx, |p| p.motion = crate::prefs::Motion::Off));
+    many_boxes(&mut d);
+    many_lines(&mut d, 0, 1000);
+    let place = |d: &mut Desk| {
+        d.act(|_, _| {});
+        d.with(|b, _, _| b.log_place.get())
+    };
+    let end = |d: &mut Desk| {
+        d.act(|_, _| {});
+        d.with(|b, _, _| b.log_list.is_scrolled_to_end())
+    };
+    let list = |d: &mut Desk| f32::from(d.with(|b, _, _| b.rows_scroll.bounds().size.height));
+    let send = |d: &mut Desk, e: PlatformInput| d.act(|w, cx| _ = w.dispatch_event(e, cx));
+    let button = MouseButton::Left;
+    let down = |position, n| {
+        PlatformInput::MouseDown(MouseDownEvent { position, button, click_count: n, ..Default::default() })
+    };
+    let moved = |position, held: bool| {
+        let pressed_button = held.then_some(button);
+        PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button, ..Default::default() })
+    };
+    let up = |position| PlatformInput::MouseUp(MouseUpEvent { position, button, ..Default::default() });
+    let usual = place(&mut d);
+    let high = |d: &mut Desk| f32::from(place(d).size.height);
+    let (x, top) = (usual.center().x, usual.top() + px(2.));
+    // It is held where it was pressed, and the newest line stays in view.
+    send(&mut d, down(point(x, top), 1));
+    assert_eq!((place(&mut d), d.with(|b, _, _| b.seen.logs)), (usual, None), "a press alone changes nothing");
+    send(&mut d, moved(point(x + px(200.), top - px(150.)), true));
+    assert_eq!(place(&mut d).top(), usual.top() - px(150.));
+    assert_eq!(place(&mut d).bottom(), usual.bottom());
+    assert_eq!(end(&mut d), Some(true));
+    // Neither the list nor the logs go away.
+    send(&mut d, moved(point(x, px(0.)), true));
+    assert_eq!((list(&mut d), end(&mut d)), (99., Some(true)));
+    send(&mut d, moved(point(x, px(899.)), true));
+    assert!((high(&mut d) - 132.).abs() <= 1., "{}", high(&mut d));
+    assert_eq!(end(&mut d), Some(true));
+    send(&mut d, moved(point(x, top - px(100.)), true));
+    send(&mut d, up(point(x, top - px(100.))));
+    send(&mut d, moved(point(x, px(300.)), false));
+    let chosen = place(&mut d);
+    assert_eq!(chosen.top(), usual.top() - px(100.), "let go, it stays");
+    // It is the same in another project, and after a container was open or the logs in full size.
+    d.press("j");
+    assert_eq!((d.project().as_str(), place(&mut d)), ("printer", chosen));
+    d.press("k l enter escape z z");
+    assert_eq!((d.project().as_str(), place(&mut d)), ("bakery", chosen));
+    // Older lines that are read stay where they are.
+    d.press("ctrl-home shift-k");
+    assert_eq!((high(&mut d), first_seen(&mut d).1), (f32::from(chosen.size.height) + 40., 0.));
+    d.press("shift-j");
+    assert_eq!(place(&mut d), chosen);
+    d.press("0");
+    assert_eq!((place(&mut d), d.with(|b, _, _| b.seen.logs)), (usual, None));
+    d.press("shift-up");
+    let at = point(x, place(&mut d).top() + px(2.));
+    send(&mut d, down(at, 1));
+    send(&mut d, up(at));
+    send(&mut d, down(at, 2));
+    send(&mut d, up(at));
+    assert_eq!(place(&mut d), usual, "a double click");
+    // Where there is no such height the keys do nothing.
+    for (go, back) in [("l enter", "escape"), ("z", "z"), ("2", "1")] {
+        d.press(go);
+        assert!(!d.with(|b, _, _| b.wide_logs()), "{go}");
+        d.press("shift-k shift-j 0");
+        assert_eq!(d.with(|b, _, _| b.seen.logs), None, "{go}");
+        d.press(back);
+        assert!(d.with(|b, _, _| b.wide_logs()), "{back}");
+    }
+}
+
+#[test]
+fn the_height_of_the_logs_is_kept() {
+    let dir = std::env::temp_dir().join(format!("berth-height-{}", std::process::id()));
+    let mut d = Desk::new();
+    let files = || crate::prefs::Files::at(&dir);
+    d.with(|b, _, _| b.files = files());
+    d.press("shift-k");
+    let by_key = d.with(|b, _, _| b.seen.logs);
+    assert!(by_key.is_some());
+    assert_eq!(files().seen().logs, by_key);
+    // By hand it is kept once it is let go.
+    let at = d.with(|b, _, _| b.log_place.get().origin) + point(px(300.), px(2.));
+    let button = MouseButton::Left;
+    let to = at + point(px(0.), px(60.));
+    let down = MouseDownEvent { position: at, button, click_count: 1, ..Default::default() };
+    let moved = MouseMoveEvent { position: to, pressed_button: Some(button), ..Default::default() };
+    let up = MouseUpEvent { position: to, button, ..Default::default() };
+    d.act(|w, cx| _ = w.dispatch_event(PlatformInput::MouseDown(down), cx));
+    d.act(|w, cx| _ = w.dispatch_event(PlatformInput::MouseMove(moved), cx));
+    assert_eq!(files().seen().logs, by_key);
+    d.act(|w, cx| _ = w.dispatch_event(PlatformInput::MouseUp(up), cx));
+    assert_eq!(files().seen().logs, by_key.map(|h| h - 60.));
+    d.press("0");
+    assert_eq!(files().seen().logs, None);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_chosen_height_of_the_logs_gives_way_to_a_low_window() {
+    let mut d = Desk::empty(1100., 640.);
+    d.with(|b, _, cx| b.demo(45, cx));
+    many_boxes(&mut d);
+    d.with(|b, _, _| b.seen.logs = Some(2000.));
+    d.act(|_, _| {});
+    d.act(|_, _| {});
+    let (list, logs) = d.with(|b, _, _| (b.rows_scroll.bounds(), b.log_place.get()));
+    assert_eq!(list.size.height, px(99.));
+    assert!(logs.bottom() <= px(640.) && (logs.top() - list.bottom()).abs() <= px(1.));
+}
+
+#[test]
+fn the_chosen_one_of_many_stays_in_view() {
+    let mut d = Desk::new();
+    many_boxes(&mut d);
+    let seen = |d: &mut Desk| {
+        d.act(|_, _| {});
+        d.act(|_, _| {});
+        d.with(|b, _, _| {
+            let (list, row) = (b.rows_scroll.bounds(), b.row().unwrap());
+            let row = b.rows_scroll.bounds_for_item(row).unwrap();
+            let y = row.top() + b.rows_scroll.offset().y;
+            (b.drawer, y >= list.top() - px(1.) && y + row.size.height <= list.bottom() + px(1.))
+        })
+    };
+    d.press("l shift-g");
+    assert_eq!(seen(&mut d), (false, true));
+    d.press("enter");
+    assert_eq!(seen(&mut d), (true, true));
+    d.press("g g");
+    assert_eq!(seen(&mut d), (true, true));
+    d.press("j j j j j j j j j j j j j j j j j j j j");
+    assert_eq!(seen(&mut d), (true, true));
+    d.press("escape");
+    assert_eq!(seen(&mut d), (false, true));
+}
+
+#[test]
+fn a_double_click_opens_a_container() {
+    let mut d = Desk::new();
+    let row = d.with(|b, _, _| b.rows_scroll.bounds());
+    let at = point(row.left() + px(120.), row.top() + px(2.5 * 43.));
+    for n in [1, 2] {
+        d.act(|w, cx| {
+            let button = MouseButton::Left;
+            let down = MouseDownEvent { position: at, button, click_count: n, ..Default::default() };
+            _ = w.dispatch_event(PlatformInput::MouseDown(down), cx);
+            let up = MouseUpEvent { position: at, button, click_count: n, ..Default::default() };
+            _ = w.dispatch_event(PlatformInput::MouseUp(up), cx);
+        });
+        assert_eq!(d.with(|b, _, _| (b.drawer, b.only)), (n == 2, Some(2)));
+    }
+}
+
+#[test]
+fn the_chosen_name_over_the_logs_is_in_view() {
+    let mut d = Desk::empty(940., 600.);
+    d.with(|b, _, cx| b.demo(45, cx));
+    let moved = |d: &mut Desk| {
+        d.act(|_, _| {});
+        d.with(|b, _, _| (-b.names_scroll.offset().x, b.names_scroll.max_offset().x))
+    };
+    let show = |d: &mut Desk, who| d.with(|b, _, cx| b.show_only(who, cx));
+    show(&mut d, Some(1));
+    assert_eq!(moved(&mut d).0, px(0.), "it is seen as it is");
+    show(&mut d, Some(4));
+    let (at, most) = moved(&mut d);
+    assert!(at > px(0.) && at <= most, "the last one: {at:?} of {most:?}");
+    // Moved by hand they stay so.
+    d.with(|b, _, _| b.names_scroll.set_offset(point(px(0.), px(0.))));
+    assert_eq!(moved(&mut d).0, px(0.));
+    show(&mut d, Some(3));
+    show(&mut d, Some(4));
+    assert!(moved(&mut d).0 > px(0.));
+    show(&mut d, None);
+    assert_eq!(moved(&mut d).0, px(0.));
 }
 
 #[test]
@@ -1358,6 +1575,11 @@ fn pictures() {
         b.hear(all.map(|(who, s)| Wire::Said(b.reading, who, s)).collect(), cx);
     });
     d.shot("38-logs-scrolled");
+    d.click("box-bakery-web-1");
+    d.shot("41-logs-of-one");
+    d.press("shift-k shift-k shift-k");
+    d.shot("42-higher-logs");
+    d.press("0 escape");
     d.press("z");
     d.shot("39-logs-in-full-size");
     let mut small = Desk::empty(940., 600.);

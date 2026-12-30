@@ -15,7 +15,8 @@ outlined is stopped. Below are the project's containers, with processor, memory,
   one Berth at a time: a second start shows the first. Settings, Appearance says when; `Ctrl Q` ends it.
 - **See what Berth itself uses**, in the settings under Usage: processor, memory, graphics card, and how quickly it
   and each Podman answer.
-- **Open a container** with a click or `Enter` for its figures as a graph, its logs and its settings. Drag across the graph to see the logs of
+- **The logs of one container** with a click on it, where the logs are: nothing moves.
+- **Open a container** with the arrow on its row, a double click or `Enter` for its figures as a graph, its logs and its settings. Drag across the graph to see the logs of
   that stretch of time. Secrets stay hidden until you ask.
 - **A shell** in a container opens in your own terminal.
 - **Images and volumes**: what they take, whose they are, and what can go. What any container has, even a stopped one,
@@ -95,6 +96,7 @@ Settings in `~/.config/berth/settings.toml`. What Berth has seen (colours, folde
 | `e` `Ctrl S` | change its unit file, save it |
 | `[` `]` | logs of the time before, after |
 | `z` | the logs in full size, and back; there `h` `l` are the containers, `Tab` the next project, `j` `k` the lines |
+| `Shift K` `Shift J` | higher or lower logs under the list, `0` for the usual height |
 | `Ctrl Home` `Ctrl End` | the oldest, the newest line of the logs; `Page Up` `Page Down` turn a page |
 | `1` `2` `3` | projects, images, volumes |
 | `Space` `c` | choose an image or a volume, save a copy |

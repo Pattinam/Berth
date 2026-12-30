@@ -135,6 +135,8 @@ pub struct Seen {
     pub computer: String,
     /// Width and height, and whether it filled the screen.
     pub window: Option<(f32, f32, bool)>,
+    /// How high the logs under the list are at the usual size of text, if that was chosen.
+    pub logs: Option<f32>,
 }
 
 pub struct Files {
@@ -153,6 +155,11 @@ impl Files {
     /// Nothing is read or kept: for the demo and the tests.
     pub fn none() -> Self {
         Files { dirs: None }
+    }
+
+    #[cfg(test)]
+    pub fn at(dir: &std::path::Path) -> Self {
+        Files { dirs: Some((dir.join("config"), dir.join("state"))) }
     }
 
     /// The choices, and what was wrong with the file if it could not be read. It is then left as

@@ -67,6 +67,8 @@ pub enum Go {
     SearchLogs,
     /// The logs in the whole window, or back in their place.
     FullLogs,
+    /// Higher, lower, or as high as there is room for.
+    LogsHigh(i8),
     SearchSettings,
     /// Text larger (1), smaller (-1), or of the usual size.
     Text(i8),
@@ -308,6 +310,13 @@ impl Berth {
             add("Logs back in their place", "minimize", Some("Z"), Go::FullLogs);
         } else if self.site().current().is_some() {
             add("Logs in full size", "maximize", Some("Z"), Go::FullLogs);
+        }
+        if self.wide_logs() {
+            add("Higher logs", "arrow-up", Some("Shift K"), Go::LogsHigh(1));
+            add("Lower logs", "arrow-down", Some("Shift J"), Go::LogsHigh(-1));
+            if self.seen.logs.is_some() {
+                add("Logs of the usual height", "list", Some("0"), Go::LogsHigh(0));
+            }
         }
         for (mode, name, sign) in [
             (Mode::Dark, "Dark theme", "moon"),
@@ -706,6 +715,8 @@ impl Berth {
                 self.tab = crate::app::Tab::Logs;
                 self.log_box.update(cx, |b, cx| b.focus(window, cx));
             }
+            Go::LogsHigh(0) => self.usual_logs(cx),
+            Go::LogsHigh(by) => self.step_logs(by.into(), cx),
             Go::FullLogs => {
                 // From another page they are only seen again.
                 let back = self.full && self.page != Page::Projects;

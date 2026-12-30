@@ -168,6 +168,11 @@ pub fn tween_with(
 pub struct Spot(Rc<Cell<Option<Bounds<Pixels>>>>);
 
 impl Spot {
+    /// Known once the chosen one was laid out.
+    pub fn at(&self) -> Option<Bounds<Pixels>> {
+        self.0.get()
+    }
+
     /// For the chosen one, which has to be `relative`.
     pub fn mark(&self) -> impl IntoElement + use<> {
         let spot = self.0.clone();

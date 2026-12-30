@@ -9,11 +9,11 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ListHorizontalSizingBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
-    Pixels, Role, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    base::TestSupportExt as _, canvas, component::input::Input, div, fill, point, prelude::FluentBuilder as _, px,
-    size, uniform_list,
+    AnyElement, Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, FontWeight, InteractiveElement as _,
+    IntoElement, ListHorizontalSizingBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Role, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, base::TestSupportExt as _, canvas, component::input::Input, div, fill, point,
+    prelude::FluentBuilder as _, px, size, uniform_list,
 };
 
 use crate::{
@@ -30,6 +30,9 @@ const RAIL: f32 = 12.;
 const THUMB: f32 = 18.;
 /// A line of so many letters is as wide as the scroll bar.
 const LETTERS: f32 = 160.;
+/// The least height of the logs under the list, and how much a key adds to it.
+const LEAST: f32 = 132.;
+const STEP: f32 = 40.;
 
 /// A line as the scroll bar shows it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,7 +138,7 @@ impl Berth {
         }
         let end = self.log_list.is_scrolled_to_end().unwrap_or(true);
         self.full = !self.full;
-        self.held = None;
+        (self.held, self.edge) = (None, None);
         self.rail_lit = false;
         self.aim();
         if end {
@@ -170,6 +173,21 @@ impl Berth {
                 self.read_logs(cx);
             }
             self.show_only(who, cx);
+            if let (Some(row), false) = (who, self.drawer) {
+                // The list shows which one it is, and the keys go on from there.
+                let id = self.site().current().and_then(|p| Some(p.boxes.get(row)?.id.clone()));
+                let at = self.at;
+                self.sites[at].row = id;
+                self.rows_scroll.scroll_to_item(row);
+            }
+        }
+    }
+
+    /// Chooses a container and shows its logs where logs are now.
+    pub fn show_logs_of(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.choose_box(id, cx);
+        if self.only != self.row() {
+            self.show_only(self.row(), cx);
         }
     }
 
@@ -187,6 +205,74 @@ impl Berth {
         if let Some(name) = next.map(|p| p.name.clone()) {
             self.choose_project(&name, cx);
         }
+    }
+
+    // ---- how high they are ----------------------------------------------------------------------
+
+    /// The logs are under the list, where their height can be chosen.
+    pub fn wide_logs(&self) -> bool {
+        self.on_logs() && !self.drawer && !self.fills() && self.site().current().is_some()
+    }
+
+    /// So many pixels high, as far as something is left of the list and of the logs.
+    fn size_logs(&mut self, high: f32, cx: &mut Context<Self>) {
+        let n = self.site().current().map_or(0, |p| p.boxes.len());
+        let room = f32::from(self.log_place.get().bottom() - self.rows_scroll.bounds().top());
+        let high = high.min(room - f32::from(u(self.list_high(n).2))).max(f32::from(u(LEAST)));
+        self.set_high(Some(high / theme::scale()), cx);
+    }
+
+    fn set_high(&mut self, high: Option<f32>, cx: &mut Context<Self>) {
+        if self.seen.logs == high {
+            return;
+        }
+        // Whoever is at the newest line stays there, and the chosen container stays in view.
+        let end = self.hold.is_none() && !self.more_logs().1;
+        let row = self.row().filter(|r| self.row_seen(*r));
+        self.seen.logs = high;
+        if end {
+            self.follow_logs();
+        }
+        if let Some(row) = row {
+            self.rows_scroll.scroll_to_item(row);
+        }
+        cx.notify();
+    }
+
+    fn row_seen(&self, row: usize) -> bool {
+        let (list, down) = (self.rows_scroll.bounds(), self.rows_scroll.offset().y);
+        self.rows_scroll
+            .bounds_for_item(row)
+            .is_some_and(|b| b.top() + down >= list.top() - px(1.) && b.bottom() + down <= list.bottom() + px(1.))
+    }
+
+    /// By key: from the height they have now.
+    pub fn step_logs(&mut self, by: f32, cx: &mut Context<Self>) {
+        if self.wide_logs() {
+            self.size_logs(f32::from(self.log_place.get().size.height + u(STEP) * by), cx);
+            self.keep_seen();
+        }
+    }
+
+    /// As high as the list leaves room for.
+    pub fn usual_logs(&mut self, cx: &mut Context<Self>) {
+        if self.wide_logs() {
+            self.edge = None;
+            self.set_high(None, cx);
+            self.keep_seen();
+        }
+    }
+
+    fn edge_dragged(&mut self, y: f32, cx: &mut Context<Self>) {
+        if let Some(held) = self.edge {
+            self.size_logs(f32::from(self.log_place.get().bottom()) - (y - held), cx);
+        }
+    }
+
+    fn edge_let_go(&mut self, cx: &mut Context<Self>) {
+        self.edge = None;
+        self.keep_seen();
+        cx.notify();
     }
 
     // ---- up and down ----------------------------------------------------------------------------
@@ -303,7 +389,25 @@ impl Berth {
                     .test_support(),
             );
         }
-        div().id("log-chips").rest().row().overflow_x_scroll().child(row)
+        // Of many names the chosen one is brought into view, once: then they are moved by hand.
+        let (now, last) = ((site.projects[at].name.clone(), self.only), self.named.clone());
+        let list = self.names_scroll.clone();
+        let bring = canvas(
+            move |_, window, _| {
+                let Some(b) = spot.at().filter(|_| *last.borrow() != now) else { return };
+                *last.borrow_mut() = now;
+                let (seen, at) = (list.bounds(), list.offset());
+                let x = at.x + (seen.right() - b.right()).min(px(0.)) + (seen.left() - b.left()).max(px(0.));
+                if x != at.x {
+                    list.set_offset(point(x, at.y));
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0();
+        div().id("log-chips").rest().row().overflow_x_scroll().track_scroll(&self.names_scroll).child(row).child(bring)
     }
 
     fn log_search(&self, p: &Palette) -> impl IntoElement + use<> {
@@ -355,8 +459,12 @@ impl Berth {
     /// Under the list of the containers.
     pub fn logs(&self, at: usize, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         div()
-            .flex_1()
-            .min_h(u(132.))
+            .relative()
+            .min_h(u(LEAST))
+            .map(|d| match self.seen.logs {
+                Some(high) => d.flex_shrink(1.).h(u(high)),
+                None => d.flex_1(),
+            })
             .col()
             .border_t_1()
             .border_color(p.line)
@@ -373,8 +481,81 @@ impl Berth {
                     .child(self.log_search(p))
                     .child(self.size_button(p, cx)),
             )
-            .child(self.log_lines(true, p, cx))
+            .child(self.log_lines(self.only.is_none(), p, cx))
+            .child(self.log_edge(p, cx))
             .into_any_element()
+    }
+
+    /// The line between the list and the logs, to be dragged up and down.
+    fn log_edge(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (berth, held, place) = (cx.entity().downgrade(), self.edge.is_some(), self.log_place.clone());
+        let listen = canvas(
+            move |b, _, _| place.set(b),
+            move |_, _, window, _| {
+                if held {
+                    // Also where the pointer is ahead of the edge.
+                    window.set_window_cursor_style(CursorStyle::ResizeRow);
+                }
+                // They always listen, as those of the scroll bar do.
+                let of = berth.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if !phase.capture() || of.upgrade().is_none_or(|b| b.read(cx).edge.is_none()) {
+                        return;
+                    }
+                    let _ = of.update(cx, |this, cx| {
+                        if e.pressed_button == Some(MouseButton::Left) {
+                            this.edge_dragged(f32::from(e.position.y), cx);
+                        } else {
+                            this.edge_let_go(cx);
+                        }
+                    });
+                    cx.stop_propagation();
+                });
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                    if phase.capture() && berth.upgrade().is_some_and(|b| b.read(cx).edge.is_some()) {
+                        let _ = berth.update(cx, |this, cx| this.edge_let_go(cx));
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0();
+        let lit = p.soft;
+        let grip = div()
+            .w(u(36.))
+            .h(u(4.))
+            .rounded(px(2.))
+            .bg(if held { lit } else { p.faint.opacity(0.6) })
+            .group_hover("log-edge", move |s| s.bg(lit));
+        let edge = div()
+            .id("log-edge")
+            .group("log-edge")
+            .role(Role::Splitter)
+            .aria_label("Height of the logs")
+            .absolute()
+            .top(u(-6.))
+            .left_0()
+            .right_0()
+            .h(u(11.))
+            .middle()
+            .occlude()
+            .cursor_row_resize()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    if e.click_count == 2 {
+                        this.usual_logs(cx);
+                    } else {
+                        this.edge = Some(f32::from(e.position.y - this.log_place.get().top()));
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(grip)
+            .test_support();
+        // The place is that of the logs with their upper line.
+        div().absolute().top(px(-1.)).left_0().right_0().bottom_0().child(listen).child(edge)
     }
 
     /// In the whole window.
@@ -438,9 +619,9 @@ impl Berth {
     pub fn log_lines(&self, who: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let site = self.site();
         let none = match (self.lines.is_empty(), self.shown.is_empty(), &site.link) {
-            (true, _, Link::Up) if self.span.is_some() => Some("Nothing written then"),
-            (true, _, Link::Up) => Some("Nothing written yet"),
-            (false, true, _) => Some("No line has that"),
+            (false, true, _) if !self.query.is_empty() => Some("No line has that"),
+            (_, true, Link::Up) if self.span.is_some() => Some("Nothing written then"),
+            (_, true, Link::Up) => Some("Nothing written yet"),
             _ => None,
         };
         let names: Vec<SharedString> = site.at().map(|at| site.shorts[at].clone()).unwrap_or_default();
