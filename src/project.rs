@@ -225,7 +225,8 @@ impl Berth {
                     this.open_menu(window, cx);
                 }))
                 .test_support(),
-        );
+        )
+        .when(narrow, |d| d.child(self.boxes_folder(p, cx)));
 
         let (compact, high, least) = self.list_high(q.boxes.len());
         let (graph, state) = (wide > 780., wide > 660.);

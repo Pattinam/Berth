@@ -96,6 +96,7 @@ Settings in `~/.config/berth/settings.toml`. What Berth has seen (colours, folde
 | `e` `Ctrl S` | change its unit file, save it |
 | `[` `]` | logs of the time before, after |
 | `z` | the logs in full size, and back; there `h` `l` are the containers, `Tab` the next project, `j` `k` the lines |
+| `Ctrl B` `Ctrl Shift B` | fold the projects into a strip, the containers beside an open one; again unfolds |
 | `Shift K` `Shift J` | higher or lower logs under the list, `0` for the usual height |
 | `Ctrl Home` `Ctrl End` | the oldest, the newest line of the logs; `Page Up` `Page Down` turn a page |
 | `1` `2` `3` | projects, images, volumes |
