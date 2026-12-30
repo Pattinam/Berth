@@ -1,0 +1,25 @@
+# Once a week GitHub looks for newer versions of what Berth is built with, and opens pull requests for them.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    # Also what comes with our own dependencies, and stands in Cargo.lock only.
+    allow:
+      - dependency-type: all
+    groups:
+      # These fit only together, so Cargo.toml names their exact versions.
+      gpui:
+        patterns: ["gpui*"]
+      # All small steps in one request. A big one gets its own.
+      small-updates:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
