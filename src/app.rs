@@ -2,6 +2,7 @@
 //! `finder` and `settings` draw from it; what it does to containers is in `doing`.
 
 use std::{
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet, VecDeque},
     rc::Rc,
     sync::Arc,
@@ -10,8 +11,8 @@ use std::{
 
 use async_channel::Sender;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement,
-    KeyBinding, ParentElement as _, Render, ScrollHandle, SharedString, Styled as _, Subscription, Task,
+    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement,
+    KeyBinding, ParentElement as _, Pixels, Render, ScrollHandle, SharedString, Styled as _, Subscription, Task,
     UniformListScrollHandle, Window, WindowAppearance, actions,
     component::input::{InputEvent, InputState},
     div,
@@ -88,6 +89,9 @@ actions!(
         UsualSize,
         Shortcuts,
         FullLogs,
+        HigherLogs,
+        LowerLogs,
+        UsualLogs,
         Oldest,
         Newest
     ]
@@ -146,6 +150,11 @@ pub fn keys(cx: &mut App) {
         KeyBinding::new("ctrl-home", Oldest, all),
         KeyBinding::new("ctrl-end", Newest, all),
         KeyBinding::new("z", FullLogs, k),
+        KeyBinding::new("shift-k", HigherLogs, k),
+        KeyBinding::new("shift-up", HigherLogs, k),
+        KeyBinding::new("shift-j", LowerLogs, k),
+        KeyBinding::new("shift-down", LowerLogs, k),
+        KeyBinding::new("0", UsualLogs, k),
         // A question is answered by its own keys: an Enter held too long must not delete anything.
         KeyBinding::new("y", Yes, Some("Ask")),
         KeyBinding::new("n", No, Some("Ask")),
@@ -176,7 +185,7 @@ pub fn keys(cx: &mut App) {
 }
 
 /// The keys as Settings lists them.
-pub const KEYS: [(&str, &[&str]); 39] = [
+pub const KEYS: [(&str, &[&str]); 41] = [
     ("Move up and down", &["J", "K"]),
     ("Projects, containers", &["H", "L"]),
     ("First, last", &["G G", "Shift G"]),
@@ -186,12 +195,14 @@ pub const KEYS: [(&str, &[&str]); 39] = [
     ("Delete it, after a question", &["D"]),
     ("Everything that can be done with it", &["."]),
     ("Undo, while Berth offers it", &["U"]),
-    ("Open the container", &["Enter"]),
+    ("Open the container beside the list", &["Enter"]),
     ("Its logs, its settings, its unit", &["Tab"]),
     ("Show what is secret in its settings", &["V"]),
     ("An earlier or later stretch of its graph", &["[", "]"]),
     ("Logs in full size, and back", &["Z"]),
     ("There: another container, another project", &["H", "L", "Tab"]),
+    ("Higher or lower logs, under the list", &["Shift K", "Shift J"]),
+    ("There: the usual height", &["0"]),
     ("Oldest and newest line of the logs", &["Ctrl Home", "Ctrl End"]),
     ("A page of the logs up or down", &["Page Up", "Page Down"]),
     ("Shell in the container", &["T"]),
@@ -499,7 +510,7 @@ pub struct Berth {
     pub away: bool,
     pub prefs: Prefs,
     pub seen: Seen,
-    files: Files,
+    pub files: Files,
     pub page: Page,
     /// The chosen container is open beside the list.
     pub drawer: bool,
@@ -579,8 +590,14 @@ pub struct Berth {
     pub hold: Option<Hold>,
     /// The logs have the whole window.
     pub full: bool,
+    /// The names over the logs, and the last one that was brought into view, with its project.
+    pub names_scroll: ScrollHandle,
+    pub named: Rc<RefCell<(String, Option<usize>)>>,
     /// Where the thumb of the scroll bar is held, from its top.
     pub held: Option<f32>,
+    /// Where the upper edge of the logs is held, from that edge, and where the logs are.
+    pub edge: Option<f32>,
+    pub log_place: Rc<Cell<Bounds<Pixels>>>,
     /// The pointer is on the scroll bar.
     pub rail_lit: bool,
     pub only: Option<usize>,
@@ -701,7 +718,11 @@ impl Berth {
             unread: 0,
             hold: None,
             full: false,
+            names_scroll: ScrollHandle::new(),
+            named: Rc::default(),
             held: None,
+            edge: None,
+            log_place: Rc::default(),
             rail_lit: false,
             zone: jiff::tz::TimeZone::system(),
             slide: 0.,
@@ -1441,6 +1462,7 @@ impl Berth {
             self.follow_box();
             self.look_closely();
             self.show_only(self.only, cx);
+            self.show_row();
         }
     }
 
@@ -1450,6 +1472,14 @@ impl Berth {
         self.reveal.clear();
         self.set_span(None, cx);
         self.show_only(None, cx);
+        self.show_row();
+    }
+
+    /// The list has another height when a container opens or closes: the chosen one stays in view.
+    fn show_row(&self) {
+        if let Some(row) = self.row() {
+            self.rows_scroll.scroll_to_item(row);
+        }
     }
 
     /// The open container is the chosen one, and its logs are its own.
@@ -1570,7 +1600,8 @@ impl Berth {
         self.follow_box();
         self.read_logs(cx);
         self.pane = Pane::Boxes;
-        if self.full {
+        // Logs of one container are those of the chosen one, wherever they are shown.
+        if self.full || (self.only.is_some() && !self.drawer) {
             self.show_only(Some(row), cx);
         }
         self.rows_scroll.scroll_to_item(row);
@@ -1741,6 +1772,9 @@ impl Render for Berth {
                 false => this.step(|_, n| n - 1, cx),
             }))
             .on_action(cx.listener(|this, _: &FullLogs, _, cx| this.fill(cx)))
+            .on_action(cx.listener(|this, _: &HigherLogs, _, cx| this.step_logs(1., cx)))
+            .on_action(cx.listener(|this, _: &LowerLogs, _, cx| this.step_logs(-1., cx)))
+            .on_action(cx.listener(|this, _: &UsualLogs, _, cx| this.usual_logs(cx)))
             .on_action(cx.listener(|this, _: &Oldest, _, cx| {
                 if this.on_logs() {
                     this.show_oldest(cx);

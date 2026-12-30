@@ -225,14 +225,19 @@ impl Berth {
                 .test_support(),
         );
 
-        let compact = match self.prefs.rows {
-            Rows::Auto => q.boxes.len() > 7,
-            Rows::Roomy => false,
-            Rows::Compact => true,
-        };
+        let (compact, high, least) = self.list_high(q.boxes.len());
         let (graph, state) = (wide > 780., wide > 660.);
-        let columns =
-            Columns { graph, state, compact, now, colour, line, address: !narrow && wide > 560., acts: wide >= 920. };
+        let columns = Columns {
+            graph,
+            state,
+            compact,
+            now,
+            colour,
+            line,
+            address: !narrow && wide > 560.,
+            acts: wide >= 920.,
+            opens: !narrow,
+        };
         let names = div()
             .flex_shrink_0()
             .h(u(28.))
@@ -246,28 +251,45 @@ impl Berth {
             .child(div().w(u(90.)).flex_shrink_0().child("Memory"))
             .when(state, |d| d.child(div().w(u(146.)).flex_shrink_0().child(if up > 0 { "Up for" } else { "State" })))
             .when(columns.address, |d| d.child(div().w(u(ADDRESS)).flex_shrink_0().child("Address")))
-            .when(columns.acts, |d| d.child(div().w(u(ACTS)).flex_shrink_0()));
+            .when(columns.acts, |d| d.child(div().w(u(ACTS)).flex_shrink_0()))
+            .when(columns.opens, |d| d.child(div().w(u(24.)).flex_shrink_0()));
         let rows: Vec<AnyElement> =
             q.boxes.iter().zip(&site.shorts[at]).map(|(c, name)| self.row_of(c, name, &columns, p, cx)).collect();
-        let high = (if compact { 33. } else { 43. }) * rows.len() as f32;
+        if narrow {
+            // The rows are its own children, so that the chosen one can be brought into view.
+            let beside = div()
+                .id("beside")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.rows_scroll)
+                .children(rows)
+                .children(self.belongings(p));
+            return panel.child(head).child(names).child(beside).into_any_element();
+        }
         let table = div()
             .id("containers")
-            .flex_shrink(1.)
-            .min_h(u(high.min(if compact { 99. } else { 86. })))
-            .h(u(high))
+            .min_h(u(least))
+            // Where the height of the logs was chosen, the list has all the rest.
+            .map(|d| if self.seen.logs.is_some() { d.flex_1() } else { d.flex_shrink(1.).h(u(high)) })
             .overflow_y_scroll()
             .track_scroll(&self.rows_scroll)
             .children(rows);
-        if narrow {
-            let more = self.belongings(p);
-            return panel
-                .child(head)
-                .child(names)
-                .child(div().id("beside").flex_1().min_h_0().overflow_y_scroll().child(table.h_auto()).children(more))
-                .into_any_element();
-        }
         let logs = self.logs(at, p, window, cx);
         panel.child(head).child(names).child(table).child(logs).into_any_element()
+    }
+
+    /// Whether the rows of so many containers are low ones, how high they are together, and how
+    /// much of that is always seen.
+    pub fn list_high(&self, n: usize) -> (bool, f32, f32) {
+        let compact = match self.prefs.rows {
+            Rows::Auto => n > 7,
+            Rows::Roomy => false,
+            Rows::Compact => true,
+        };
+        let (row, least) = if compact { (33., 99.) } else { (43., 86.) };
+        let high = row * n as f32;
+        (compact, high, high.min(least))
     }
 
     fn row_of(
@@ -317,10 +339,15 @@ impl Berth {
             .when(on, |d| d.bg(if keys { p.sel } else { p.hover() }))
             .when(!on, |d| d.hover(move |s| s.bg(hover)))
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                // As it opens the rows move up, and the second click of a double one would meet another.
-                if e.click_count() < 2 {
-                    this.choose_box(&id, cx);
-                    this.open_box(cx);
+                // A click says which one, and leaves everything where it is. It opens with the second.
+                match (e.click_count(), this.drawer) {
+                    (1, false) => this.show_logs_of(&id, cx),
+                    (1, true) => this.choose_box(&id, cx),
+                    (2, false) => {
+                        this.choose_box(&id, cx);
+                        this.open_box(cx);
+                    }
+                    _ => {}
                 }
             }))
             .test_support()
@@ -354,6 +381,31 @@ impl Berth {
             })
             .when(of.address, |d| d.child(self.address_of(c, &twice, p, cx)))
             .when(of.acts, |d| d.child(self.acts_of(c, on, p, cx)))
+            .when(of.opens, |d| d.child(self.opener(c, name, on, p, cx)))
+            .into_any_element()
+    }
+
+    /// Opens a container beside the list. On every row, as nothing else on it says that it can be.
+    fn opener(&self, c: &Container, name: &SharedString, on: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let (id, hover) = (c.id.clone(), p.line);
+        div()
+            .id(SharedString::from(format!("open-{}", c.name)))
+            .role(Role::Button)
+            .aria_label(format!("Open {name}"))
+            .flex_shrink_0()
+            .size(u(28.))
+            .ml(u(4.))
+            .mr(u(-8.))
+            .middle()
+            .rounded(px(7.))
+            .hover(move |s| s.bg(hover))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.choose_box(&id, cx);
+                this.open_box(cx);
+            }))
+            .child(icon("chevron-right", 16.).text_color(if on { p.soft } else { p.faint }))
+            .test_support()
             .into_any_element()
     }
 
@@ -471,6 +523,8 @@ struct Columns {
     state: bool,
     address: bool,
     acts: bool,
+    /// There is a button to open it.
+    opens: bool,
     compact: bool,
     now: i64,
     colour: Hsla,
