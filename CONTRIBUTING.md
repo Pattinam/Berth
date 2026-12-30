@@ -14,8 +14,9 @@ Thank you for looking. Read `DESIGN.md` first: it is short, and holds the decisi
 | `stores.rs` | reads images and volumes, deletes them, saves copies |
 | `away.rs` | opens a terminal or a folder |
 | `doing.rs` | what is asked before something is done, how far it is, and what is said afterwards |
-| `bar.rs` `side.rs` `project.rs` `drawer.rs` `shelf.rs` `finder.rs` `settings.rs` | what is on screen |
+| `bar.rs` `project.rs` `drawer.rs` `shelf.rs` `finder.rs` `settings.rs` | what is on screen |
 | `hint.rs` | the words beside the pointer that rests on a button with only an icon |
+| `side.rs` | the list of projects, and the strips into which it and the containers fold |
 | `logs.rs` | the lines, their scroll bar, and the logs in full size |
 | `own.rs` | what Berth itself uses, read from `/proc/self`, and how quickly it answers |
 | `home.rs` `tray.rs` `single.rs` | the window coming and going, the icon in the tray, and only one Berth at a time |

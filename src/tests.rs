@@ -522,6 +522,97 @@ fn a_button_with_only_an_icon_says_what_it_does() {
 }
 
 #[test]
+fn the_left_panes_fold_into_strips() {
+    let mut d = Desk::new();
+    d.with(|b, _, cx| b.change(cx, |p| p.motion = crate::prefs::Motion::Off));
+    let wide = |d: &mut Desk| {
+        d.act(|_, _| {});
+        f32::from(d.with(|b, _, _| b.log_list.0.borrow().base_handle.bounds().size.width))
+    };
+    let folds = |d: &mut Desk| d.with(|b, _, _| (b.seen.fold_projects, b.seen.fold_boxes));
+    let before = wide(&mut d);
+    // Without an open container the list of containers is no side pane.
+    d.press("ctrl-shift-b");
+    assert_eq!(folds(&mut d), (false, false));
+    d.click("fold-projects");
+    assert_eq!((folds(&mut d), wide(&mut d)), ((true, false), before + 220.));
+    // A strip chooses as the list does, by mouse and by key.
+    d.click("project-printer");
+    assert_eq!(d.project(), "printer");
+    d.press("k");
+    assert_eq!(d.project(), "bakery");
+    assert_eq!(hint_of(&mut d, "project-bakery").as_deref(), Some("bakery, 5 of 5 running"));
+    // All have room: there is nothing more to tell.
+    d.act(|w, _| assert!(w.try_find("projects-more").is_none()));
+    d.press("l enter");
+    let beside = wide(&mut d);
+    d.click("fold-boxes");
+    assert_eq!(folds(&mut d), (true, true));
+    assert!(wide(&mut d) > beside + 300., "{} {beside}", wide(&mut d));
+    d.click("box-bakery-web-1");
+    assert_eq!(d.with(|b, _, _| (b.drawer, b.only, b.row())), (true, Some(2), Some(2)));
+    d.press("j");
+    assert_eq!(d.with(|b, _, _| (b.drawer, b.only)), (true, Some(3)));
+    // Closed, the containers are a list again; the next one that opens has them as a strip.
+    d.press("escape");
+    assert_eq!(wide(&mut d), before + 220.);
+    d.press("enter ctrl-shift-b ctrl-b");
+    assert_eq!((folds(&mut d), wide(&mut d) < beside), ((false, false), true));
+    // Where they are not seen, nothing folds unseen.
+    d.press("escape z ctrl-b z 2 ctrl-b 1");
+    assert_eq!((folds(&mut d), wide(&mut d)), ((false, false), before));
+}
+
+#[test]
+fn a_full_strip_says_how_many_are_below() {
+    let mut d = Desk::new();
+    many_boxes(&mut d);
+    d.press("l enter ctrl-shift-b g g");
+    // How many tiles are not wholly seen, and whether the chosen one is.
+    let look = |d: &mut Desk| {
+        for _ in 0..3 {
+            d.act(|_, _| {});
+        }
+        d.with(|b, _, _| {
+            let (list, down) = (b.rows_scroll.bounds(), b.rows_scroll.offset().y);
+            let end = |i| b.rows_scroll.bounds_for_item(i).unwrap().bottom() + down;
+            let n = b.site().current().unwrap().boxes.len();
+            let below = (0..n).filter(|i| end(*i) > list.bottom() + px(1.)).count();
+            let on = end(b.row().unwrap());
+            (b.rows_foot.get().below, below, on <= list.bottom() + px(1.) && on > list.top())
+        })
+    };
+    let (says, below, seen) = look(&mut d);
+    assert!(says == below && says > 5 && seen, "{says} {below}");
+    assert_eq!(hint_of(&mut d, "box-tiles-more"), Some(format!("Show {says} more")));
+    // The chosen one is never under the foot.
+    for _ in 0..23 {
+        d.press("j");
+        let (says, below, seen) = look(&mut d);
+        assert!(says == below && seen, "{says} {below}");
+    }
+    assert_eq!(look(&mut d).0, 0);
+    assert_eq!(hint_of(&mut d, "box-tiles-more").as_deref(), Some("Back to the first"));
+    d.click("box-tiles-more");
+    assert_eq!(look(&mut d).0, says);
+    d.click("box-tiles-more");
+    assert!(look(&mut d).0 < says);
+    // Fewer again, and it is gone.
+    d.press("ctrl-b h j");
+    look(&mut d);
+    d.act(|w, _| assert!(w.try_find("projects-more").is_none()));
+}
+
+#[test]
+fn a_lost_link_is_told_by_the_strip_too() {
+    let mut d = Desk::new();
+    d.press("ctrl-b");
+    d.with(|b, _, _| b.sites[0].link = Link::Lost("No route to host".into()));
+    let says = hint_of(&mut d, "projects-lost");
+    assert_eq!(says.as_deref(), Some("Not connected. No route to host. Berth keeps trying."));
+}
+
+#[test]
 fn a_hint_names_only_the_key_that_does_the_same() {
     let mut d = Desk::new();
     d.click("box-bakery-web-1");
@@ -1651,6 +1742,15 @@ fn pictures() {
     d.shot("42-higher-logs");
     hint_of(&mut d, "row-shell");
     d.shot("43-hint");
+    d.press("ctrl-b");
+    d.shot("44-projects-folded");
+    d.press("enter ctrl-shift-b");
+    d.shot("45-both-folded");
+    let mut many = Desk::new();
+    many_boxes(&mut many);
+    many.press("l enter ctrl-b ctrl-shift-b");
+    many.shot("46-strip-of-many");
+    d.press("ctrl-shift-b ctrl-b escape");
     d.press("0 escape");
     d.press("z");
     d.shot("39-logs-in-full-size");

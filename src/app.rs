@@ -32,6 +32,7 @@ use crate::{
     prefs::{Computer, Files, Mode, Motion, Prefs, Seen},
     projects::{self, Project},
     settings::Section,
+    side::{Foot, STRIP},
     stores::{Kind, Stores},
     theme::{self, Words as _},
     words,
@@ -92,6 +93,8 @@ actions!(
         HigherLogs,
         LowerLogs,
         UsualLogs,
+        FoldProjects,
+        FoldBoxes,
         Oldest,
         Newest
     ]
@@ -163,6 +166,8 @@ pub fn keys(cx: &mut App) {
         KeyBinding::new("escape", Back, all),
         KeyBinding::new("ctrl-p", Find, all),
         KeyBinding::new("ctrl-f", Search, all),
+        KeyBinding::new("ctrl-b", FoldProjects, all),
+        KeyBinding::new("ctrl-shift-b", FoldBoxes, all),
         // The plus is above the equals sign on many keyboards, and has a key of its own on others.
         KeyBinding::new("ctrl-=", Larger, all),
         KeyBinding::new("ctrl-+", Larger, all),
@@ -185,7 +190,7 @@ pub fn keys(cx: &mut App) {
 }
 
 /// The keys as Settings lists them.
-pub const KEYS: [(&str, &[&str]); 41] = [
+pub const KEYS: [(&str, &[&str]); 43] = [
     ("Move up and down", &["J", "K"]),
     ("Projects, containers", &["H", "L"]),
     ("First, last", &["G G", "Shift G"]),
@@ -205,6 +210,8 @@ pub const KEYS: [(&str, &[&str]); 41] = [
     ("There: the usual height", &["0"]),
     ("Oldest and newest line of the logs", &["Ctrl Home", "Ctrl End"]),
     ("A page of the logs up or down", &["Page Up", "Page Down"]),
+    ("Fold the projects into a strip, and back", &["Ctrl B"]),
+    ("The same with the containers beside an open one", &["Ctrl Shift B"]),
     ("Shell in the container", &["T"]),
     ("Its unit file, to change it", &["E"]),
     ("Folder of the project", &["F"]),
@@ -611,6 +618,11 @@ pub struct Berth {
     pub slid_for: Option<(usize, String, usize, bool)>,
     pub glide: bool,
     pub side_scroll: ScrollHandle,
+    /// What was last found to be under the strips of projects and of containers.
+    pub side_foot: Rc<Cell<Foot>>,
+    pub rows_foot: Rc<Cell<Foot>>,
+    /// The containers are beside an open one, as a list or a strip.
+    pub beside: bool,
     pub open_scroll: ScrollHandle,
     pub rows_scroll: ScrollHandle,
 
@@ -729,6 +741,9 @@ impl Berth {
             slid_for: None,
             glide: false,
             side_scroll: ScrollHandle::new(),
+            side_foot: Rc::default(),
+            rows_foot: Rc::default(),
+            beside: false,
             open_scroll: ScrollHandle::new(),
             rows_scroll: ScrollHandle::new(),
             finder: None,
@@ -1476,7 +1491,7 @@ impl Berth {
     }
 
     /// The list has another height when a container opens or closes: the chosen one stays in view.
-    fn show_row(&self) {
+    pub fn show_row(&self) {
         if let Some(row) = self.row() {
             self.rows_scroll.scroll_to_item(row);
         }
@@ -1775,6 +1790,8 @@ impl Render for Berth {
             .on_action(cx.listener(|this, _: &HigherLogs, _, cx| this.step_logs(1., cx)))
             .on_action(cx.listener(|this, _: &LowerLogs, _, cx| this.step_logs(-1., cx)))
             .on_action(cx.listener(|this, _: &UsualLogs, _, cx| this.usual_logs(cx)))
+            .on_action(cx.listener(|this, _: &FoldProjects, _, cx| this.fold_projects(cx)))
+            .on_action(cx.listener(|this, _: &FoldBoxes, _, cx| this.fold_boxes(cx)))
             .on_action(cx.listener(|this, _: &Oldest, _, cx| {
                 if this.on_logs() {
                     this.show_oldest(cx);
@@ -1921,14 +1938,16 @@ impl Render for Berth {
             .map(|d| match self.page {
                 Page::Projects if self.fills() => d.child(self.full_logs(&p, window, cx)),
                 Page::Projects => {
-                    let rest = f32::from(self.width(window)) / theme::scale() - 40. - 276. - 12.;
+                    let rest = f32::from(self.width(window)) / theme::scale() - 40. - self.side_wide() - 12.;
                     let drawer = self.drawer && self.row().is_some();
                     // Where there is no room for both, the open container has all of it.
                     let (list, open) = match (drawer, rest >= 760.) {
                         (false, _) => (rest, 0.),
+                        (true, true) if self.seen.fold_boxes => (STRIP, rest - 12. - STRIP),
                         (true, true) => (rest - 12. - (rest * 0.56).round(), (rest * 0.56).round()),
                         (true, false) => (0., rest),
                     };
+                    self.beside = list > 0. && open > 0.;
                     d.child(if drawer || self.low(window) {
                         self.quay(&p, window, cx)
                     } else {
@@ -1943,7 +1962,13 @@ impl Render for Berth {
                             .px(theme::u(20.))
                             .pb(theme::u(20.))
                             .child(self.side(&p, cx))
-                            .when(list > 0., |d| d.child(self.project(list, &p, window, cx)))
+                            .when(list > 0., |d| {
+                                d.child(if self.beside && self.seen.fold_boxes {
+                                    self.box_strip(&p, cx)
+                                } else {
+                                    self.project(list, &p, window, cx)
+                                })
+                            })
                             .when(open > 0., |d| d.child(self.drawer(open, &p, window, cx))),
                     )
                 }

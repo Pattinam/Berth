@@ -67,6 +67,8 @@ pub enum Go {
     SearchLogs,
     /// The logs in the whole window, or back in their place.
     FullLogs,
+    FoldProjects,
+    FoldBoxes,
     /// Higher, lower, or as high as there is room for.
     LogsHigh(i8),
     SearchSettings,
@@ -310,6 +312,20 @@ impl Berth {
             add("Logs back in their place", "minimize", Some("Z"), Go::FullLogs);
         } else if self.site().current().is_some() {
             add("Logs in full size", "maximize", Some("Z"), Go::FullLogs);
+        }
+        if self.on_lists() {
+            let (name, sign) = match self.seen.fold_projects {
+                true => ("Unfold the projects", "unfold"),
+                false => ("Fold the projects", "fold"),
+            };
+            add(name, sign, Some("Ctrl B"), Go::FoldProjects);
+            if self.beside {
+                let (name, sign) = match self.seen.fold_boxes {
+                    true => ("Unfold the containers", "unfold"),
+                    false => ("Fold the containers", "fold"),
+                };
+                add(name, sign, Some("Ctrl Shift B"), Go::FoldBoxes);
+            }
         }
         if self.wide_logs() {
             add("Higher logs", "arrow-up", Some("Shift K"), Go::LogsHigh(1));
@@ -715,6 +731,8 @@ impl Berth {
                 self.tab = crate::app::Tab::Logs;
                 self.log_box.update(cx, |b, cx| b.focus(window, cx));
             }
+            Go::FoldProjects => self.fold_projects(cx),
+            Go::FoldBoxes => self.fold_boxes(cx),
             Go::LogsHigh(0) => self.usual_logs(cx),
             Go::LogsHigh(by) => self.step_logs(by.into(), cx),
             Go::FullLogs => {

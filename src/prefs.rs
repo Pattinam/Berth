@@ -137,6 +137,9 @@ pub struct Seen {
     pub window: Option<(f32, f32, bool)>,
     /// How high the logs under the list are at the usual size of text, if that was chosen.
     pub logs: Option<f32>,
+    /// The projects, and the containers beside an open one, are folded into strips.
+    pub fold_projects: bool,
+    pub fold_boxes: bool,
 }
 
 pub struct Files {
