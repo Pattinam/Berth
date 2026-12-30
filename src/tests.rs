@@ -473,6 +473,76 @@ fn the_chosen_one_of_many_stays_in_view() {
     assert_eq!(seen(&mut d), (false, true));
 }
 
+/// What is said when the pointer rests on it.
+fn hint_of(d: &mut Desk, id: &'static str) -> Option<String> {
+    let go = |d: &mut Desk, position| {
+        let e = MouseMoveEvent { position, ..Default::default() };
+        d.act(|w, cx| _ = w.dispatch_event(PlatformInput::MouseMove(e), cx));
+    };
+    go(d, point(px(1.), px(1.)));
+    let mut at = point(px(0.), px(0.));
+    d.act(|w, _| at = w.find(id).bounds().center());
+    go(d, at);
+    let said = |d: &mut Desk| {
+        let mut said = None;
+        d.act(|w, _| said = w.try_find("hint").and_then(|h| h.label().map(|l| l.to_string())));
+        said
+    };
+    assert_eq!(said(d), None, "not at once: the pointer may only pass by");
+    d.cx.advance_clock(crate::hint::REST + std::time::Duration::from_millis(20));
+    d.cx.run_until_parked();
+    said(d)
+}
+
+#[test]
+fn a_button_with_only_an_icon_says_what_it_does() {
+    let mut d = Desk::new();
+    d.click("box-bakery-web-1");
+    for (id, says) in [
+        ("row-shell", "Shell in the container"),
+        ("row-restart", "Restart"),
+        ("row-stop", "Stop"),
+        ("open-bakery-web-1", "Open web"),
+        ("project-more", "Everything that can be done with it"),
+        ("log-size", "Logs in full size"),
+    ] {
+        assert_eq!(hint_of(&mut d, id).as_deref(), Some(says), "{id}");
+    }
+    d.press("enter");
+    for (id, says) in [
+        ("open-shell", "Shell in the container"),
+        ("open-Restart", "Restart"),
+        ("open-Stop", "Stop"),
+        ("open-close", "Close"),
+        ("project-Restart", "Restart"),
+        ("project-Stop", "Stop project"),
+    ] {
+        assert_eq!(hint_of(&mut d, id).as_deref(), Some(says), "{id}");
+    }
+}
+
+#[test]
+fn a_hint_names_only_the_key_that_does_the_same() {
+    let mut d = Desk::new();
+    d.click("box-bakery-web-1");
+    let key = |d: &mut Desk, what| {
+        d.with(|b, _, _| {
+            let c = b.site().current().unwrap().boxes[b.row().unwrap()].clone();
+            b.key_of(&c, what)
+        })
+    };
+    assert_eq!((key(&mut d, What::Stop), key(&mut d, What::Restart)), (Some("S"), Some("R")));
+    // Now they would stop the whole project.
+    d.press("h");
+    assert_eq!((key(&mut d, What::Stop), key(&mut d, What::Restart)), (None, None));
+    d.press("l");
+    d.with(|b, _, _| {
+        let mut c = b.site().current().unwrap().boxes[b.row().unwrap()].clone();
+        c.state = State::Paused;
+        assert_eq!((b.key_of(&c, What::Stop), b.key_of(&c, What::Resume)), (None, Some("P")));
+    });
+}
+
 #[test]
 fn a_double_click_opens_a_container() {
     let mut d = Desk::new();
@@ -1579,6 +1649,8 @@ fn pictures() {
     d.shot("41-logs-of-one");
     d.press("shift-k shift-k shift-k");
     d.shot("42-higher-logs");
+    hint_of(&mut d, "row-shell");
+    d.shot("43-hint");
     d.press("0 escape");
     d.press("z");
     d.shot("39-logs-in-full-size");

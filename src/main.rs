@@ -13,6 +13,7 @@ mod doing;
 mod drawer;
 mod fetch;
 mod finder;
+mod hint;
 mod home;
 mod logs;
 mod machine;

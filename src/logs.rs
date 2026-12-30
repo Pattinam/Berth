@@ -19,6 +19,7 @@ use gpui_kit::{
 use crate::{
     app::{Berth, Line, Link, Page, Pane, Tab},
     bar::{chip, chips},
+    hint::Hint as _,
     motion::Spot,
     theme::{self, Palette, Words as _, icon, u},
 };
@@ -444,7 +445,7 @@ impl Berth {
         div()
             .id("log-size")
             .role(Role::Button)
-            .aria_label(if self.full { "Logs back in their place" } else { "Logs in full size" })
+            .hint(if self.full { "Logs back in their place" } else { "Logs in full size" }, Some("Z"))
             .flex_shrink_0()
             .size(u(30.))
             .middle()
@@ -694,11 +695,11 @@ impl Berth {
     fn ends(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (above, below) = self.more_logs();
         let hover = p.sel;
-        let one = |id: &'static str, sign: &'static str, name: String| {
+        let one = |id: &'static str, sign: &'static str, name: String, key: &'static str| {
             div()
                 .id(id)
                 .role(Role::Button)
-                .aria_label(name)
+                .hint(name, Some(key))
                 .occlude()
                 .h(u(26.))
                 .min_w(u(26.))
@@ -723,7 +724,7 @@ impl Berth {
                 .gap(u(6.))
                 .when(above, |d| {
                     d.child(
-                        one("log-oldest", "arrow-up", "To the oldest line".into())
+                        one("log-oldest", "arrow-up", "To the oldest line".into(), "Ctrl Home")
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_oldest(cx)))
                             .test_support(),
                     )
@@ -731,7 +732,7 @@ impl Berth {
                 .when(below, |d| {
                     let name = new.as_ref().map_or("To the newest line".into(), |n| format!("To the newest line, {n}"));
                     d.child(
-                        one("log-newest", "arrow-down", name)
+                        one("log-newest", "arrow-down", name, "Ctrl End")
                             .when(new.is_some(), |d| d.px(u(8.)))
                             .children(new)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_newest(cx)))
