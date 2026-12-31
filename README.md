@@ -10,147 +10,99 @@
 [![For Podman](https://img.shields.io/badge/for-Podman-892ca0?logo=podman&logoColor=white)](https://podman.io)
 [![License: Apache-2.0](https://img.shields.io/github/license/Pattinam/berth?color=869299)](LICENSE)
 
-A fast desktop app for [Podman](https://podman.io) containers, grouped by project, on this computer and on others
-you reach by SSH.
+A fast desktop app for [Podman](https://podman.io) containers, grouped by project, on your box and others over SSH.
 
-![Berth with three projects: each is a stack of boxes, one box for every 32 MB of memory](design/projects.png)
+![Berth with three projects, their containers, and their logs](design/projects.png)
 
-Each project is a stack on the deck, and one box is 32 MB of memory. Solid runs, striped is starting or stopping,
-outlined is stopped. Below are the project's containers, with processor, memory, address and logs, all live.
+## Berth or Podman Desktop?
 
-- **Start, stop and restart** a project or one container. Containers start in the order they need each other, and each
-  row says what it waits for. If one fails, Berth says why.
-- **Stays in the tray** when its window is closed or minimized, with the links up. A click on the icon brings it back at
-  once, and another puts it away. There is only
-  one Berth at a time: a second start shows the first. Settings, Appearance says when; `Ctrl Q` ends it.
-- **See what Berth itself uses**, in the settings under Usage: processor, memory, graphics card, and how quickly it
-  and each Podman answer.
-- **The logs of one container** with a click on it, where the logs are: nothing moves.
-- **Open a container** with the arrow on its row, a double click or `Enter` for its figures as a graph, its logs and its settings. Drag across the graph to see the logs of
-  that stretch of time. Secrets stay hidden until you ask.
-- **A shell** in a container opens in your own terminal.
-- **Images and volumes**: what they take, whose they are, and what can go. What any container has, even a stopped one,
-  can not be chosen. A volume can be saved as a tar file first.
-- **Get images, and newer ones.** `n` fetches what is newer for a project and then offers to make its containers anew,
-  after a question: compose does it, or systemd for Quadlet's. On the page of images `n` asks the registries first, and
-  fetches nothing until you say so. `a` gets any image by its name.
-- **Run an image.** `r` on the page of images opens a sheet for a new container: its name, ports, folders and volumes,
-  variables and command. It begins with what the image asks for, on ports that are free, and tells beside each line what
-  it means. A port is open to this computer alone until you write it otherwise.
-- **Build an image.** `b` finds your Containerfiles, on another computer too, and shows what Podman says while it
-  builds. Close the sheet and it goes on; stop it, and what it was running ends as well.
-- **Units of systemd (Quadlet).** Containers that systemd runs are started and stopped through it, and stay in the list
-  while they are stopped, though Podman forgets them. A container shows its unit file beside its logs. `e` changes it:
-  Quadlet checks what you wrote before anything is saved.
+[Podman Desktop](https://podman-desktop.io) is a large tool for developing with containers and Kubernetes. Berth is a small
+one that does less: it shows what your projects run, with live logs, and starts, stops and updates it with a key or a click.
 
-![One container open: its figures, a graph of the last hour, and its logs](design/container.png)
+| | Berth | Podman Desktop |
+|---|---|---|
+| Runs on | Linux, macOS | Linux, macOS, Windows |
+| Made with | Rust and GPUI | TypeScript and Electron |
+| Download for Linux | 17 MB | 114 MB (Flatpak) |
+| Works with | Podman | Podman, Docker, and others |
+| Sets up Podman and keeps it up to date | no, but apt and yum bring it along | yes |
+| Kubernetes and pods | no | yes |
+| Pushes images to a registry | no | yes |
+| Extensions | no | yes |
+| systemd units (Quadlet) | built in | with an extension |
+| Other computers over SSH | built in, with your SSH settings | built in, off at first, needs an ed25519 key |
+| License | Apache-2.0 | Apache-2.0 |
 
-Stopping can be undone with one key. Deleting always asks, and so does stopping a whole project on another computer.
-There is no button that deletes all volumes.
-
-It is young, and will change.
+Berth 0.4.0 and Podman Desktop 1.31.0, as of 2026-12-30. Berth is young, and will change.
 
 ## Install it
 
-From a [repository of packages](https://github.com/pattinam/packages) for apt and yum, so that new versions come with the
-updates of your system. For x86-64 processors.
+Berth needs Podman, with its socket on: `systemctl --user enable --now podman.socket` (not on a Mac).
 
-Debian 12, Ubuntu 22.04 and later:
+**Debian 12, Ubuntu 22.04 and later** (x86-64)
 
     sudo install -d /etc/apt/keyrings
     sudo curl -fsSo /etc/apt/keyrings/pattinam.asc https://software.arunc.dev/key.asc
     sudo curl -fsSo /etc/apt/sources.list.d/pattinam.sources https://software.arunc.dev/pattinam.sources
     sudo apt update && sudo apt install berth
 
-Fedora, CentOS Stream 10 (`yum` or `dnf`, they are the same):
+**Fedora, CentOS Stream 10** (x86-64)
 
     sudo curl -fsSo /etc/yum.repos.d/pattinam.repo https://software.arunc.dev/pattinam.repo
     sudo yum install berth
 
-Or take the `.deb` or `.rpm` from the [releases](https://github.com/pattinam/berth/releases) and install it by hand; then
-no updates come by themselves.
+Or take a `.deb` or `.rpm` from the [releases](https://github.com/pattinam/berth/releases). Those do not update by themselves.
 
-### On a Mac
+**macOS 12 and later:** releases after 0.4.0 have a `.dmg`. It is not signed with an Apple account, so macOS blocks the
+first start: press "Done", not "Move to Trash", then "Open Anyway" in System Settings, Privacy & Security. Berth shows the
+containers of the Podman machine that is running. It was tried on GitHub's Macs only, so please tell what goes wrong on yours.
 
-The [releases](https://github.com/pattinam/berth/releases) after 0.4.0 have a `.dmg` too, for macOS 12 and newer, on Apple's
-processors and Intel's. It is tried on GitHub's Macs only, so tell what goes wrong on yours. Drag Berth to the
-Applications. It is not signed with an Apple account, so the first time macOS says that "Berth" was not opened.
-Press "Done", not "Move to Trash", and allow it in System Settings, Privacy & Security, with "Open Anyway".
+## Use it
 
-Berth shows the containers of Podman's machine that is running (`podman machine start`). `Cmd` takes the place of `Ctrl`,
-and the Dock that of the tray.
+![One container open: its figures, a graph of the last hour, and its logs](design/container.png)
 
-## Try it from the source
+Everything works with the mouse, and everything has a key. These are enough to begin; `?` shows them all.
+
+| Key | |
+|---|---|
+| `h` `j` `k` `l` or arrows | move around |
+| `Enter` `Esc` | open a container, close it |
+| `s` `r` | start or stop, restart |
+| `u` | undo a stop |
+| `t` | a shell in the container |
+| `z` | logs in full size, and back |
+| `n` | get newer images |
+| `m` | next computer |
+| `Ctrl P` | find anything, run any command |
+| `Ctrl Q` | quit; closing the window leaves Berth in the tray |
+
+On a Mac, `Cmd` takes the place of `Ctrl`, and the Dock that of the tray.
+
+**Another computer:** add it in Settings, Computers, by the name you type after `ssh`. Podman's socket has to be on there too.
+
+**Files:** settings are in `~/.config/berth/settings.toml`, saved copies of volumes in `~/berth-copies`.
+
+## Build it
 
     git clone https://github.com/pattinam/berth && cd berth
     cargo run --release -- --demo     # two invented computers: try everything, nothing is real
     cargo run --release               # your own containers
+    cargo test                        # needs no Podman
     tools/install.sh                  # into ~/.local, with an entry in the menu; --remove takes it away
 
-On Wayland the taskbar finds Berth's icon only once it is installed.
+You need a recent stable Rust (it is made with 1.100). On Debian and Ubuntu also:
 
-On a Mac: Xcode's command line tools and Rust, and `tools/package-mac.sh` makes the app.
+    sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev
 
-On Linux it needs Wayland, a recent stable Rust (it is made with 1.100), and the usual headers. On Debian and
-Ubuntu: `sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev`.
-For a desktop without Wayland add `libxkbcommon-x11-dev`, and build with `--features x11`.
+For a desktop without Wayland, add `libxkbcommon-x11-dev` and build with `--features x11`. On a Mac you need Xcode's command
+line tools, and `tools/package-mac.sh` makes the app.
 
-Podman's socket has to be on, here (but on a Mac) and on every other computer: `systemctl --user enable --now podman.socket`
+To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md): it says what each file does and how to test.
+[DESIGN.md](DESIGN.md) says how Berth should look and behave.
 
-## Other computers
+## License
 
-Settings, then Computers (or `~/.config/berth/settings.toml`):
+Apache 2.0, see [LICENSE](LICENSE). Parts of the
+window come from [BoltTorrent](https://github.com/Piwqust/BoltTorrent) 2.4.1 by Piwqust; [NOTICE](NOTICE) names everyone's work.
 
-    [[computers]]
-    ssh = "attic"      # as you type it after ssh
-    connect = true     # at the start; without it, when you choose it
-
-Berth uses the SSH keys and settings you have, and opens no port.
-
-## Where things are kept
-
-Settings in `~/.config/berth/settings.toml`. What Berth has seen (colors, folders, the last use of memory) in
-`~/.local/state/berth`. Copies of volumes in `~/berth-copies`, by computer; `podman volume import` puts one back.
-
-## Keys
-
-| | |
-|---|---|
-| `j` `k` or arrows | down, up |
-| `h` `l` | projects, containers |
-| `gg` `G` | first, last |
-| `Enter` `Esc` | open a container, close it |
-| `s` `r` `p` | start or stop, restart, pause; `r` on the page of images runs one |
-| `u` | start again what was just stopped |
-| `d` | delete; `y` or `n` answers |
-| `t` `f` | a shell in the container, the project's folder |
-| `n` | newer images: for the project, or on the page of images for all |
-| `a` `b` | get an image by its name, build one |
-| `Tab` `Ctrl Enter` | in a sheet: the next field, do it |
-| `.` | everything that can be done with it |
-| `Tab` `v` | logs, settings or unit file, show secrets |
-| `e` `Ctrl S` | change its unit file, save it |
-| `[` `]` | logs of the time before, after |
-| `z` | the logs in full size, and back; there `h` `l` are the containers, `Tab` the next project, `j` `k` the lines |
-| `Ctrl B` `Ctrl Shift B` | fold the projects into a strip, the containers beside an open one; again unfolds |
-| `Shift K` `Shift J` | higher or lower logs under the list, `0` for the usual height |
-| `Ctrl Home` `Ctrl End` | the oldest, the newest line of the logs; `Page Up` `Page Down` turn a page |
-| `1` `2` `3` | projects, images, volumes |
-| `Space` `c` | choose an image or a volume, save a copy |
-| `/` `Ctrl F` | search what is on screen, in the settings too |
-| `m` | the next computer |
-| `o` | open the address |
-| `Ctrl P` | find anything, run any command |
-| `Ctrl +` `Ctrl -` | larger or smaller text, `Ctrl 0` for the usual size |
-| `Ctrl ,` | settings |
-| `?` | all the keys |
-| `Ctrl W` or `Alt F4`, `Ctrl Q` | close the window (Berth stays in the tray), end Berth |
-
-## The rest
-
-Berth exists once more in [Blood](https://blood-lang.org): [berth-blood](https://github.com/pattinam/berth-blood).
-
-`DESIGN.md` says how it should look and behave, `CONTRIBUTING.md` how to work on it, `tools/` holds the scripts.
-
-Berth is free software under the Apache License 2.0. Parts of its window come from
-[BoltTorrent](https://github.com/Piwqust/BoltTorrent) 2.4.1 by Piwqust; `NOTICE` names everyone's work.
+There is also a Berth written in [Blood](https://blood-lang.org): [berth-blood](https://github.com/pattinam/berth-blood).
