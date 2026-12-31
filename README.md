@@ -1,4 +1,13 @@
-# Berth
+<h1><img src="assets/desktop/berth-tile.svg" width="48" align="center" alt=""> Berth</h1>
+
+[![Check](https://github.com/Pattinam/berth/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Pattinam/berth/actions/workflows/check.yml)
+[![Release](https://img.shields.io/github/v/release/Pattinam/berth?label=release&color=2468b4)](https://github.com/Pattinam/berth/releases/latest)
+[![Packages for apt and yum](https://img.shields.io/badge/packages-apt%20%7C%20yum-1f8069)](https://software.arunc.dev)
+[![Linux and macOS](https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS-c47a12)](#install-it)
+[![Made with GPUI](https://img.shields.io/badge/made%20with-GPUI-8b4c94)](https://www.gpui.rs)
+[![Rust 2024](https://img.shields.io/badge/Rust-2024-2468b4?logo=rust)](https://www.rust-lang.org)
+[![For Podman](https://img.shields.io/badge/for-Podman-892ca0?logo=podman&logoColor=white)](https://podman.io)
+[![License: Apache-2.0](https://img.shields.io/github/license/Pattinam/berth?color=869299)](LICENSE)
 
 A fast desktop app for [Podman](https://podman.io) containers, grouped by project, on this computer and on others
 you reach by SSH.
