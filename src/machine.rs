@@ -4,7 +4,7 @@
 
 use std::{
     io::{BufRead, BufReader, Read},
-    os::unix::{fs::DirBuilderExt, process::CommandExt},
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -15,6 +15,9 @@ use std::{
     thread,
     time::Duration,
 };
+
+#[cfg(target_os = "linux")]
+use std::os::unix::process::CommandExt;
 
 use crate::podman::{self, API, Container, Room, Said, Sample, http};
 
@@ -164,10 +167,21 @@ fn watch(s: &Shared) {
 
 /// One link, from the first word to the last.
 fn once(s: &Shared, there: &mut Option<There>, tries: &mut u32) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let _rooms;
     let (socket, home, _tunnel) = match &s.place {
         Place::Here => {
+            #[cfg(target_os = "macos")]
+            let socket = {
+                let vm = crate::mac::machine()?;
+                _rooms = vm.rooms(ROOMS, s.tell.clone())?;
+                vm.socket
+            };
+            #[cfg(target_os = "linux")]
             let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+            #[cfg(target_os = "linux")]
             let own = run.map(|r| r.join("podman/podman.sock")).filter(|p| p.exists());
+            #[cfg(target_os = "linux")]
             let socket = own.ok_or_else(|| {
                 std::io::Error::other(
                     "Podman's socket is off. Turn it on with: systemctl --user enable --now podman.socket",
@@ -344,6 +358,9 @@ fn unreachable(host: &str, said: &str) -> std::io::Error {
     std::io::Error::other(why)
 }
 
+/// Tells how much memory is free, again and again. When the connection breaks, so does the loop.
+const ROOMS: &str = "while grep -E '^Mem(Total|Available):' /proc/meminfo && echo; do sleep 5; done";
+
 /// The other computer's socket, brought here by SSH. No port is opened on either side.
 struct Tunnel {
     child: Child,
@@ -362,16 +379,17 @@ impl Tunnel {
         }
         let socket = dir.join(format!("{}-{nth}.sock", std::process::id()));
         let _ = std::fs::remove_file(&socket);
-        // The same connection tells how much memory is free. When it breaks, so does the loop.
-        let loop_ = "while grep -E '^Mem(Total|Available):' /proc/meminfo && echo; do sleep 5; done";
+        // The same connection tells how much memory is free.
         let mut c = ssh();
         c.args(["-o", "ExitOnForwardFailure=yes", "-L"])
             .arg(format!("{}:/run/user/{}/podman/podman.sock", socket.display(), there.uid))
-            .args(["--", host, loop_])
+            .args(["--", host, ROOMS])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        // It goes when the thread that holds it goes, however berth ends.
+        // It goes when the thread that holds it goes, however berth ends. A Mac has no such promise: there it
+        // goes when it next has something to say.
+        #[cfg(target_os = "linux")]
         unsafe {
             c.pre_exec(|| {
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
@@ -404,18 +422,24 @@ impl Tunnel {
     }
 }
 
+fn gone(pid: i32) -> bool {
+    // SAFETY: the signal 0 only asks whether there is somebody.
+    let there = unsafe { libc::kill(pid, 0) } == 0;
+    !there && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
 /// Takes away the sockets of a berth that was killed.
 fn sweep(dir: &Path) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let pid = name.strip_suffix(".sock").and_then(|n| n.split_once('-')).map(|(pid, _)| pid);
-        if pid.is_some_and(|p| p.parse::<u32>().is_ok() && !Path::new("/proc").join(p).exists()) {
+        if pid.and_then(|p| p.parse::<i32>().ok()).is_some_and(|p| p > 0 && gone(p)) {
             let _ = std::fs::remove_file(e.path());
         }
     }
 }
 
-fn rooms(from: impl Read, processors: u32, tell: Tell) {
+pub fn rooms(from: impl Read, processors: u32, tell: Tell) {
     let mut text = String::new();
     let mut last = None;
     for line in BufReader::new(from).lines().map_while(Result::ok) {

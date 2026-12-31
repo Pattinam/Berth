@@ -83,7 +83,9 @@ impl Desk {
 
     fn press(&mut self, keys: &str) {
         for k in keys.split_whitespace() {
-            self.act(|w, cx| w.press(k, cx));
+            // With Cmd on a Mac.
+            let k = k.replace("ctrl-", "secondary-");
+            self.act(|w, cx| w.press(&k, cx));
         }
     }
 
@@ -1183,7 +1185,7 @@ fn an_image_is_run() {
     assert_eq!(places, "mongo-configdb:/data/configdb\nmongo-db:/data/db");
     // Letters are written, Tab goes on to the next field, and nothing of the list's happens.
     d.press("end 2 tab");
-    d.act(|w, cx| w.press("ctrl-a", cx));
+    d.act(|w, cx| w.press("secondary-a", cx));
     d.act(|w, cx| w.input("27017:27017", cx));
     d.press("tab tab");
     d.act(|w, cx| w.input("TZ", cx));
@@ -1194,7 +1196,7 @@ fn an_image_is_run() {
     d.press("ctrl-enter");
     assert_eq!(trouble(&mut d), "port 27017 is taken by another program");
     d.press("shift-tab shift-tab");
-    d.act(|w, cx| w.press("ctrl-a", cx));
+    d.act(|w, cx| w.press("secondary-a", cx));
     d.act(|w, cx| w.input("127.0.0.1:27019:27017", cx));
     // The window may go into the tray meanwhile.
     d.with(|b, window, cx| {
@@ -1263,11 +1265,11 @@ fn an_image_is_built_and_what_runs_the_older_is_made_anew() {
         })
     };
     assert_eq!(written(&mut d), ["bakery:latest", "~/src/bakery"]);
-    d.act(|w, cx| w.press("ctrl-a", cx));
+    d.act(|w, cx| w.press("secondary-a", cx));
     d.act(|w, cx| w.input("Bakery", cx));
     d.press("ctrl-enter");
     assert!(d.with(|b, _, _| b.build.as_ref().unwrap().trouble.clone().unwrap().contains("small letters")));
-    d.act(|w, cx| w.press("ctrl-a", cx));
+    d.act(|w, cx| w.press("secondary-a", cx));
     d.act(|w, cx| w.input("bakery", cx));
     d.press("ctrl-enter");
     let n = d.with(|b, _, _| b.notice.clone().unwrap());

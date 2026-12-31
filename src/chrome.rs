@@ -5,19 +5,28 @@
 
 use gpui_kit::{
     App, ClickEvent, Corners, Decorations, Div, InteractiveElement as _, MouseButton, MouseDownEvent, MouseMoveEvent,
-    ParentElement as _, Pixels, Role, Stateful, StatefulInteractiveElement as _, Styled as _, Window, WindowButton,
-    WindowButtonLayout, div, px,
+    ParentElement as _, Pixels, Point, Role, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
+    WindowButton, WindowButtonLayout, div, px,
 };
 
 use crate::theme::{Palette, Words as _, icon, u};
 
 /// How round the window's corners are, where it draws them itself.
 pub const RADIUS: f32 = 12.;
-/// What GPUI Kit draws around such a window on each side: a shadow and a line (`SHADOW_SIZE` and `BORDER_SIZE`
-/// in the `window_border.rs` of gpui-component, which are not public).
-const SHADOW: f32 = 20.;
-const LINE: f32 = 1.;
+/// What GPUI Kit 1.2.0 draws around such a window on each side: a shadow and a line (`SHADOW_SIZE` and `BORDER_SIZE`
+/// in the `window_border.rs` of gpui-component, which are not public). Only Linux has them.
+const SHADOW: f32 = if cfg!(target_os = "linux") { 20. } else { 0. };
+const LINE: f32 = if cfg!(target_os = "linux") { 1. } else { 0. };
 const FRAME: f32 = 2. * (SHADOW + LINE);
+
+/// A Mac draws the frame and its three buttons itself: where they stand in our bar, and the room they take.
+pub const LIGHTS: Point<Pixels> = Point { x: px(20.), y: px(19.) };
+const PAST_LIGHTS: Pixels = px(90.);
+
+/// Where the bar begins, clear of the system's own buttons. In full screen a Mac has none.
+pub fn start(window: &Window) -> Pixels {
+    if cfg!(target_os = "macos") && !window.is_fullscreen() { PAST_LIGHTS } else { u(20.) }
+}
 
 /// The size to open a window at for this much of it to be seen.
 pub fn with_frame((w, h): (f32, f32)) -> (f32, f32) {
@@ -51,6 +60,12 @@ pub fn drag(bar: Stateful<Div>, window: &mut Window, cx: &mut App) -> Stateful<D
         }
     })
     .on_click(|e: &ClickEvent, window, _| {
+        // What it does there is the user's choice.
+        #[cfg(target_os = "macos")]
+        if e.click_count() == 2 {
+            window.titlebar_double_click();
+        }
+        #[cfg(target_os = "linux")]
         if e.click_count() == 2 && window.window_controls().maximize {
             window.zoom_window();
         }
@@ -65,12 +80,20 @@ fn window_menu(e: &MouseDownEvent, window: &mut Window, _: &mut App) {
     }
 }
 
+/// Which buttons the desktop wants at which end. None where the system always draws them itself.
+fn layout(_cx: &App) -> Option<WindowButtonLayout> {
+    #[cfg(target_os = "linux")]
+    return Some(_cx.button_layout().unwrap_or_else(WindowButtonLayout::linux_default));
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 /// The window's buttons for one end of our bar.
 pub fn buttons(right: bool, p: &Palette, window: &Window, cx: &App) -> Option<Div> {
     if !matches!(window.window_decorations(), Decorations::Client { .. }) {
         return None;
     }
-    let layout = cx.button_layout().unwrap_or_else(WindowButtonLayout::linux_default);
+    let layout = layout(cx)?;
     let can = window.window_controls();
     let all: Vec<_> = (if right { layout.right } else { layout.left })
         .into_iter()
@@ -136,6 +159,8 @@ mod tests {
     #[test]
     fn a_window_opens_at_the_size_that_was_kept() {
         assert_eq!(without_frame(with_frame((1280., 820.))), (1280., 820.));
-        assert_eq!(with_frame((940., 600.)), (982., 642.));
+        if cfg!(target_os = "linux") {
+            assert_eq!(with_frame((940., 600.)), (982., 642.));
+        }
     }
 }

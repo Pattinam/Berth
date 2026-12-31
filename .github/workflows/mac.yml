@@ -1,0 +1,28 @@
+# Berth for a Mac, as a .dmg. Each release calls this; by hand it makes one to try, which lies at the end of the run.
+name: mac
+on:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  dmg:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: tools/package-mac.sh
+      - name: It opens, and draws a picture
+        run: |
+          hdiutil attach -quiet -mountpoint /tmp/berth target/package/*.dmg
+          for kind in arm64 x86_64; do
+            BERTH_TIMES=1 arch -$kind /tmp/berth/Berth.app/Contents/MacOS/berth --demo 2> said.txt &
+            sleep 15
+            kill $!
+            cat said.txt
+            grep -q "second picture" said.txt
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Berth for macOS
+          path: target/package/*.dmg

@@ -329,7 +329,13 @@ pub fn key(k: impl Into<SharedString>, p: &Palette) -> Div {
         .text_color(p.soft)
         .text(11.5)
         .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .child(k.into())
+        .child(keys(k))
+}
+
+/// The names of keys, as they are on this computer.
+pub fn keys(names: impl Into<SharedString>) -> SharedString {
+    let names = names.into();
+    if cfg!(target_os = "macos") { names.replace("Ctrl", "Cmd").into() } else { names }
 }
 
 #[cfg(test)]

@@ -60,6 +60,16 @@ Fedora, CentOS Stream 10 (`yum` or `dnf`, they are the same):
 Or take the `.deb` or `.rpm` from the [releases](https://github.com/pattinam/berth/releases) and install it by hand; then
 no updates come by themselves.
 
+### On a Mac
+
+The [releases](https://github.com/pattinam/berth/releases) after 0.4.0 have a `.dmg` too, for macOS 12 and newer, on Apple's
+processors and Intel's. It is tried on GitHub's Macs only, so tell what goes wrong on yours. Drag Berth to the
+Applications. It is not signed with an Apple account, so the first time macOS will not open it: allow it in System
+Settings, Privacy & Security, with "Open Anyway".
+
+Berth shows the containers of Podman's machine that is running (`podman machine start`). `Cmd` takes the place of `Ctrl`,
+and the Dock that of the tray.
+
 ## Try it from the source
 
     git clone https://github.com/pattinam/berth && cd berth
@@ -69,11 +79,13 @@ no updates come by themselves.
 
 On Wayland the taskbar finds Berth's icon only once it is installed.
 
-It needs Linux with Wayland, a recent stable Rust (it is made with 1.100), and the usual headers. On Debian and
+On a Mac: Xcode's command line tools and Rust, and `tools/package-mac.sh` makes the app.
+
+On Linux it needs Wayland, a recent stable Rust (it is made with 1.100), and the usual headers. On Debian and
 Ubuntu: `sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev`.
 For a desktop without Wayland add `libxkbcommon-x11-dev`, and build with `--features x11`.
 
-Podman's socket has to be on, here and on every other computer: `systemctl --user enable --now podman.socket`
+Podman's socket has to be on, here (but on a Mac) and on every other computer: `systemctl --user enable --now podman.socket`
 
 ## Other computers
 

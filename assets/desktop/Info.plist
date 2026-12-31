@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Berth</string>
+    <key>CFBundleDisplayName</key><string>Berth</string>
+    <key>CFBundleIdentifier</key><string>io.github.pattinam.berth</string>
+    <key>CFBundleExecutable</key><string>berth</string>
+    <key>CFBundleIconFile</key><string>berth</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleVersion</key><string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSHumanReadableCopyright</key><string>Copyright 2026 Arun. Apache-2.0</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Berth looks for Containerfiles here when you build an image.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Berth looks for Containerfiles here when you build an image.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Berth looks for Containerfiles here when you build an image.</string>
+</dict>
+</plist>

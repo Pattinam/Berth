@@ -53,6 +53,7 @@ Pictures: `design/now/*.png`, taken by the tests from the demo (`cargo test pict
 
 ## Machines
 - This computer: Podman's own socket. Another computer: the same socket, through SSH with the existing key. No port is opened.
+- On a Mac Podman runs in a machine of its own, so memory and processors are that machine's. Berth does as programs there do: Cmd for Ctrl, the system's own window buttons, and the Dock for the tray.
 - The chosen machine is always shown in the title bar. On another computer, stopping or restarting a whole project asks first.
 
 ## The same in Blood

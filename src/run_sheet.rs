@@ -18,7 +18,7 @@ use crate::{
     sheet::{self, Field, MOST, Note, mind, note},
     shelf::tidy,
     stores::Kind,
-    theme::{Palette, Words as _, button, key, u},
+    theme::{Palette, Words as _, button, key, keys, u},
     words,
 };
 
@@ -454,7 +454,7 @@ impl Berth {
                     .child(
                         button("run-yes", Some("play"), Some("Run".into()), true, p)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.do_run(cx)))
-                            .child(div().opacity(0.7).text(11.5).child("Ctrl Enter"))
+                            .child(div().opacity(0.7).text(11.5).child(keys("Ctrl Enter")))
                             .test_support(),
                     ),
             );

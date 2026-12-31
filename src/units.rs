@@ -22,7 +22,7 @@ use crate::{
     motion::{self, Spot},
     podman::{Container, State, secret},
     quadlet::{self, Unit},
-    theme::{MONO, Palette, Words as _, button, key, u},
+    theme::{MONO, Palette, Words as _, button, key, keys, u},
 };
 
 /// A unit's file while it is changed.
@@ -510,7 +510,7 @@ impl Berth {
                         d.child(
                             button("unit-yes", Some("check"), Some("Save".into()), true, p)
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_unit(cx)))
-                                .child(div().opacity(0.7).text(11.5).child("Ctrl S"))
+                                .child(div().opacity(0.7).text(11.5).child(keys("Ctrl S")))
                                 .test_support(),
                         )
                     }),

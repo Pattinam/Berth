@@ -32,6 +32,9 @@ pub enum Start {
 /// `leave`: what lets the other one's window come to the front, if the desktop gave us that.
 pub fn start(name: &str, leave: Option<&str>) -> Start {
     let folder = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute());
+    // A Mac has a folder for each user's passing things, and no name for it.
+    #[cfg(target_os = "macos")]
+    let folder = folder.or_else(|| Some(std::env::temp_dir()));
     folder.map_or(Start::Alone, |f| start_in(&f, name, leave, PATIENCE))
 }
 

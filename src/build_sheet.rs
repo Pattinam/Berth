@@ -22,7 +22,7 @@ use crate::{
     podman::{self, Image},
     sheet::{self, Field, mind, note},
     shelf::tidy,
-    theme::{MONO, Palette, Words as _, button, key, u},
+    theme::{MONO, Palette, Words as _, button, key, keys, u},
     words,
 };
 
@@ -443,7 +443,7 @@ impl Berth {
                         let word = if begun { "Build again" } else { "Build" };
                         button("build-yes", Some("hammer"), Some(word.into()), true, p)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.do_build(cx)))
-                            .child(div().opacity(0.7).text(11.5).child("Ctrl Enter"))
+                            .child(div().opacity(0.7).text(11.5).child(keys("Ctrl Enter")))
                             .test_support()
                             .into_any_element()
                     }),

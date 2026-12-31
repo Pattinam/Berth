@@ -6,10 +6,12 @@
 
 use std::{
     collections::{BTreeMap, HashSet, VecDeque},
-    fs,
     sync::{OnceLock, mpsc},
     time::{Duration, Instant},
 };
+
+#[cfg(target_os = "linux")]
+use std::fs;
 
 use crate::app::Point;
 
@@ -96,6 +98,7 @@ impl Card {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn size(text: &str) -> Option<u64> {
     let mut words = text.split_whitespace();
     let n: u64 = words.next()?.parse().ok()?;
@@ -108,6 +111,7 @@ fn size(text: &str) -> Option<u64> {
 }
 
 /// A line `name: 123 kB` of what the kernel writes.
+#[cfg(target_os = "linux")]
 fn named(text: &str, name: &str) -> Option<u64> {
     text.lines().find_map(|l| size(l.strip_prefix(name)?.strip_prefix(':')?))
 }
@@ -115,6 +119,7 @@ fn named(text: &str, name: &str) -> Option<u64> {
 /// The graphics card's part, from the open files that are a card. One client may be open under
 /// several numbers and counts once. Drivers that do not tell this (NVIDIA's own) give none.
 /// https://docs.kernel.org/gpu/drm-usage-stats.html
+#[cfg(any(target_os = "linux", test))]
 pub fn card<'a>(files: impl Iterator<Item = &'a str>) -> Option<Card> {
     let mut all = Card::default();
     let mut seen = HashSet::new();
@@ -154,12 +159,17 @@ pub fn card<'a>(files: impl Iterator<Item = &'a str>) -> Option<Card> {
 }
 
 /// Processor time in clock ticks, from `/proc/N/stat`. The name in it may hold anything.
+#[cfg(any(target_os = "linux", test))]
 fn ticks(stat: &str) -> Option<u64> {
     let mut words = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
     Some(words.next()?.parse::<u64>().ok()? + words.next()?.parse::<u64>().ok()?)
 }
 
+#[cfg(target_os = "macos")]
+pub use crate::mac::look;
+
 /// None where the system does not tell.
+#[cfg(target_os = "linux")]
 pub fn look() -> Option<Look> {
     let status = fs::read_to_string("/proc/self/status").ok()?;
     let maps = fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
@@ -198,7 +208,7 @@ pub fn look() -> Option<Look> {
 }
 
 /// The processor time of all threads, finer than the ticks of `/proc`.
-fn spent() -> Option<Duration> {
+pub fn spent() -> Option<Duration> {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: the system writes into `t`, which lives until then.
     let ok = unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut t) } == 0;
@@ -358,7 +368,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "linux")]
     fn this_very_process_is_read() {
         let a = look().unwrap();
         assert!(a.memory > 1 << 20 && a.most >= a.memory / 2 && a.threads > 0 && a.files > 2, "{a:?}");

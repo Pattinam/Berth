@@ -96,9 +96,17 @@ actions!(
         FoldProjects,
         FoldBoxes,
         Oldest,
-        Newest
+        Newest,
+        Minimize
     ]
 );
+
+/// With Ctrl, or with Cmd on a Mac.
+macro_rules! main_key {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") { concat!("cmd-", $key) } else { concat!("ctrl-", $key) }
+    };
+}
 
 pub fn keys(cx: &mut App) {
     // Letters are keys only while nothing is being written.
@@ -140,18 +148,18 @@ pub fn keys(cx: &mut App) {
         KeyBinding::new("e", EditUnit, k),
         KeyBinding::new("b", Build, k),
         KeyBinding::new("?", Shortcuts, k),
-        KeyBinding::new("ctrl-s", Save, all),
+        KeyBinding::new(main_key!("s"), Save, all),
         // In a sheet these leave the field, and are not written into it.
-        KeyBinding::new("ctrl-enter", Submit, all),
-        KeyBinding::new("ctrl-enter", Submit, Some("Sheet > Input")),
+        KeyBinding::new(main_key!("enter"), Submit, all),
+        KeyBinding::new(main_key!("enter"), Submit, Some("Sheet > Input")),
         KeyBinding::new("tab", NextField, Some("Sheet > Input")),
         KeyBinding::new("shift-tab", LastField, Some("Sheet > Input")),
         KeyBinding::new("[", Earlier, k),
         KeyBinding::new("]", Later, k),
         KeyBinding::new("pagedown", PageDown, all),
         KeyBinding::new("pageup", PageUp, all),
-        KeyBinding::new("ctrl-home", Oldest, all),
-        KeyBinding::new("ctrl-end", Newest, all),
+        KeyBinding::new(main_key!("home"), Oldest, all),
+        KeyBinding::new(main_key!("end"), Newest, all),
         KeyBinding::new("z", FullLogs, k),
         KeyBinding::new("shift-k", HigherLogs, k),
         KeyBinding::new("shift-up", HigherLogs, k),
@@ -164,20 +172,22 @@ pub fn keys(cx: &mut App) {
         KeyBinding::new("m", NextComputer, k),
         KeyBinding::new("o", OpenAddress, k),
         KeyBinding::new("escape", Back, all),
-        KeyBinding::new("ctrl-p", Find, all),
-        KeyBinding::new("ctrl-f", Search, all),
-        KeyBinding::new("ctrl-b", FoldProjects, all),
-        KeyBinding::new("ctrl-shift-b", FoldBoxes, all),
+        KeyBinding::new(main_key!("p"), Find, all),
+        KeyBinding::new(main_key!("f"), Search, all),
+        KeyBinding::new(main_key!("b"), FoldProjects, all),
+        KeyBinding::new(main_key!("shift-b"), FoldBoxes, all),
         // The plus is above the equals sign on many keyboards, and has a key of its own on others.
-        KeyBinding::new("ctrl-=", Larger, all),
-        KeyBinding::new("ctrl-+", Larger, all),
-        KeyBinding::new("ctrl-shift-+", Larger, all),
-        KeyBinding::new("ctrl-shift-=", Larger, all),
-        KeyBinding::new("ctrl--", Smaller, all),
-        KeyBinding::new("ctrl-0", UsualSize, all),
-        KeyBinding::new("ctrl-,", Settings, all),
-        KeyBinding::new("ctrl-q", Quit, all),
-        KeyBinding::new("ctrl-w", CloseWindow, all),
+        KeyBinding::new(main_key!("="), Larger, all),
+        KeyBinding::new(main_key!("+"), Larger, all),
+        KeyBinding::new(main_key!("shift-+"), Larger, all),
+        KeyBinding::new(main_key!("shift-="), Larger, all),
+        KeyBinding::new(main_key!("-"), Smaller, all),
+        KeyBinding::new(main_key!("0"), UsualSize, all),
+        KeyBinding::new(main_key!(","), Settings, all),
+        KeyBinding::new(main_key!("q"), Quit, all),
+        KeyBinding::new(main_key!("w"), CloseWindow, all),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-m", Minimize, all),
         // Most desktops see to it themselves; the others leave it to the program.
         KeyBinding::new("alt-f4", CloseWindow, all),
         // The finder's own: its text box takes the letters.

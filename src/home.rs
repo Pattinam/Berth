@@ -15,9 +15,14 @@ use gpui_kit::{
     WindowDecorations, WindowOptions, component::TitleBar, px, size,
 };
 
+#[cfg(target_os = "macos")]
+use crate::mac::put_up;
+#[cfg(target_os = "linux")]
+use crate::tray::put_up;
 use crate::{app::Berth, chrome, own, prefs::Tray};
 
-/// What is asked of berth from outside its window.
+/// What is asked of berth from outside its window. The Dock and the menu of a Mac ask in their own way.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub enum Asked {
     /// With what lets its window come to the front.
     Show(Option<String>),
@@ -123,7 +128,11 @@ fn open(
     let least = chrome::with_frame((940., 600.));
     let options = WindowOptions {
         window_bounds: Some(if full { WindowBounds::Maximized(at) } else { WindowBounds::Windowed(at) }),
-        titlebar: Some(TitlebarOptions { title: Some("Berth".into()), ..TitleBar::title_bar_options() }),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Berth".into()),
+            traffic_light_position: Some(chrome::LIGHTS),
+            ..TitleBar::title_bar_options()
+        }),
         window_min_size: Some(size(px(least.0), px(least.1))),
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some("berth".into()),
@@ -154,10 +163,14 @@ fn open(
 }
 
 /// Brings the window to the front, or a new one if there is none.
-fn show(leave: Option<String>, cx: &mut App) {
+pub fn show(leave: Option<String>, cx: &mut App) {
     let Some(home) = cx.try_global::<Home>() else { return };
     let (berth, window) = (home.berth.clone(), home.window);
-    if home.opening || window.is_some_and(|w| w.update(cx, |_, window, _| raise(window, leave.as_deref())).is_ok()) {
+    let opening = home.opening;
+    // There a program comes to the front, and its windows with it.
+    #[cfg(target_os = "macos")]
+    cx.activate(true);
+    if opening || window.is_some_and(|w| w.update(cx, |_, window, _| raise(window, leave.as_deref())).is_ok()) {
         return;
     }
     cx.global_mut::<Home>().opening = true;
@@ -257,7 +270,7 @@ pub fn minimize(window: &mut Window, cx: &mut App) {
     }
 }
 
-fn quit(cx: &mut App) {
+pub fn quit(cx: &mut App) {
     let home = cx.global::<Home>();
     let (berth, window) = (home.berth.clone(), home.window);
     if let Some(w) = window {
@@ -275,7 +288,7 @@ pub fn sync(cx: &mut App) {
     }
     let home = cx.global_mut::<Home>();
     home.panel = false;
-    home.tray = wanted.then(|| crate::tray::put_up(home.name.clone(), home.lines.clone(), home.to.clone()));
+    home.tray = wanted.then(|| put_up(home.name.clone(), home.lines.clone(), home.to.clone()));
 }
 
 /// What the icon says of the computers.
@@ -300,11 +313,16 @@ pub fn panel(cx: &App) -> Option<bool> {
 /// Brings the window to the front. Without a leave from what the user has pressed, KDE and GNOME
 /// only mark it in the taskbar, and GPUI has no way to hand one over.
 fn raise(window: &Window, leave: Option<&str>) {
-    if leave.is_none_or(|l| wayland::activate(window, l).is_none()) {
-        window.activate_window();
+    #[cfg(target_os = "linux")]
+    if leave.is_some_and(|l| wayland::activate(window, l).is_some()) {
+        return;
     }
+    #[cfg(target_os = "macos")]
+    let _ = leave;
+    window.activate_window();
 }
 
+#[cfg(target_os = "linux")]
 mod wayland {
     //! GPUI can only ask the compositor for a token of its own. So this speaks to it over GPUI's connection, as a
     //! guest: with an event queue of its own, so that nothing meant for GPUI is taken from it.

@@ -9,6 +9,7 @@ use std::{
     thread,
 };
 
+#[cfg(target_os = "linux")]
 /// Terminals, and what they want to hear before the command they are to run.
 const TERMINALS: [(&str, &str, &[&str]); 11] = [
     ("xdg-terminal-exec", "The system's own", &[]),
@@ -24,11 +25,17 @@ const TERMINALS: [(&str, &str, &[&str]); 11] = [
     ("xterm", "xterm", &["-e"]),
 ];
 
+#[cfg(target_os = "linux")]
 fn there(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
 }
 
 /// The terminals on this computer: the program, and its name.
+#[cfg(target_os = "macos")]
+pub use crate::mac::terminals;
+
+/// The terminals on this computer: the program, and its name.
+#[cfg(target_os = "linux")]
 pub fn terminals() -> Vec<(&'static str, &'static str)> {
     TERMINALS.iter().filter(|(p, ..)| there(p)).map(|(p, n, _)| (*p, *n)).collect()
 }
@@ -84,7 +91,11 @@ pub fn in_terminal(chosen: &str, folder: Option<&Path>, command: &[String]) -> i
     let Some((program, _)) = one else {
         return Err(io::Error::other("no terminal was found on this computer"));
     };
+    #[cfg(target_os = "macos")]
+    return go("open", ["-a".as_ref(), program.as_ref(), crate::mac::to_run(folder, command)?.as_os_str()], None);
+    #[cfg(target_os = "linux")]
     let before = TERMINALS.iter().find(|(p, ..)| p == program).map(|(.., b)| *b).unwrap_or_default();
+    #[cfg(target_os = "linux")]
     go(program, before.iter().map(|b| (*b).to_owned()).chain(command.iter().cloned()), folder)
 }
 
@@ -92,7 +103,7 @@ pub fn open_folder(folder: &str) -> io::Result<()> {
     if !Path::new(folder).is_dir() {
         return Err(io::Error::other(format!("{folder} is not there any more")));
     }
-    go("xdg-open", [folder], None)
+    go(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }, [folder], None)
 }
 
 /// It lives on when berth goes, and hears nothing of the keys pressed in the terminal that berth

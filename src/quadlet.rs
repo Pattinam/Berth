@@ -312,6 +312,10 @@ pub fn ask(computer: &str, script: &str, args: &[&str], give: &str) -> io::Resul
 
 /// All units of a computer.
 pub fn read(computer: &str) -> io::Result<Vec<Unit>> {
+    // A Mac has no systemd to run them.
+    if cfg!(target_os = "macos") && computer.is_empty() {
+        return Ok(Vec::new());
+    }
     // A shell must see the brackets around the names, and `find` as words of their own.
     let script = READ.replace("@FILES@", &format!("'(' {FILES} ')'"));
     let (_, said, why) = ask(computer, &script, &[], "")?;

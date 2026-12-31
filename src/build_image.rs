@@ -49,8 +49,11 @@ impl Recipe {
 
 /// Looks through the home and the folders of the projects, not where only programs put things.
 const FIND: &str = r#"
+# A Mac keeps the programs' own things there, and asks its user about each that looks into them.
+skip=
+[ "$(uname)" != Darwin ] || skip=$HOME/Library
 one() {
-    find "$@" '(' -name '.?*' -o -name node_modules -o -name target -o -name vendor -o -name venv -o -name site-packages ')' -prune \
+    find "$@" '(' -name '.?*' -o -path "$skip" -o -name node_modules -o -name target -o -name vendor -o -name venv -o -name site-packages ')' -prune \
         -o -type f '(' -name Containerfile -o -name Dockerfile -o -name 'Containerfile.*' -o -name 'Dockerfile.*' \
         -o -name '*.Containerfile' -o -name '*.Dockerfile' -o -name '*.containerfile' -o -name '*.dockerfile' ')' -print 2>/dev/null
 }

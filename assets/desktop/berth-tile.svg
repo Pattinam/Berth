@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- berth's mark on a tile, for the Dock of a Mac and for the README. SPDX-License-Identifier: Apache-2.0
+       Every icon in the Dock stands on a tile of this size and roundness. tools/mac-icon.py makes berth.icns of it. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#e4e9ec"/>
+  <g transform="translate(200 310.5) scale(26)">
+    <rect width="7" height="5" rx="1" fill="#c47a12"/>
+    <rect x="8.5" width="7" height="5" rx="1" fill="#1f8069"/>
+    <rect y="6.5" width="15.5" height="5" rx="1" fill="#2468b4"/>
+    <rect x="17" y="6.5" width="7" height="5" rx="1" fill="#8b4c94"/>
+    <rect y="13.5" width="24" height="2" rx="1" fill="#142126"/>
+  </g>
+</svg>

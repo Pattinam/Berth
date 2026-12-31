@@ -20,6 +20,7 @@ Thank you for looking. Read `DESIGN.md` first: it is short, and holds the decisi
 | `logs.rs` | the lines, their scroll bar, and the logs in full size |
 | `own.rs` | what Berth itself uses, read from `/proc/self`, and how quickly it answers |
 | `home.rs` `tray.rs` `single.rs` | the window coming and going, the icon in the tray, and only one Berth at a time |
+| `mac.rs` | what is different on a Mac: Podman's machine, the menu, the terminals |
 | `deck.rs` | how boxes are laid out and drawn |
 | `motion.rs` `theme.rs` `chrome.rs` | movement, colours and letters, the window's frame |
 | `demo.rs` | two invented computers, for `--demo`, the tests and the pictures |
@@ -53,6 +54,9 @@ What has to do with systemd, or goes through SSH, is tried on a computer of its 
     tools/test-computer.sh cargo test real_computer -- --ignored
     tools/test-computer.sh tools/desktop.sh --computer attic --press 'key:m wait:2 key:l key:s wait:3' \
         /tmp/berth.png target/release/berth
+
+Nobody here has a Mac. GitHub's run the tests with each change, and the Action `mac`, started by hand, makes a `.dmg` to
+try.
 
 ## Rules that are easy to miss
 

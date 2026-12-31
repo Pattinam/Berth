@@ -105,7 +105,8 @@ fn part(title: &'static str, rows: Vec<Row>) -> Part {
 }
 
 /// A setting: its name, what it does, and its control. `also`: other words for it, and its choices.
-fn line(name: &'static str, about: &'static str, also: &str, control: impl IntoElement, p: &Palette) -> Row {
+fn line(name: &'static str, about: impl Into<SharedString>, also: &str, control: impl IntoElement, p: &Palette) -> Row {
+    let about = about.into();
     let is = div()
         .row()
         .gap(u(18.))
@@ -115,7 +116,7 @@ fn line(name: &'static str, about: &'static str, also: &str, control: impl IntoE
             div()
                 .rest()
                 .child(div().font_weight(FontWeight::MEDIUM).child(name))
-                .when(!about.is_empty(), |d| d.child(div().text(12.5).text_color(p.faint).child(about))),
+                .when(!about.is_empty(), |d| d.child(div().text(12.5).text_color(p.faint).child(about.clone()))),
         )
         .child(control);
     Row::new(format!("{name} {about} {also}"), is)
@@ -273,8 +274,12 @@ impl Berth {
         let text = self.choice("text", text, &crate::app::TEXTS, p, window, cx, |p, v| p.text = v);
         let kinds = [(Rows::Auto, "By their number"), (Rows::Roomy, "Roomy"), (Rows::Compact, "Compact")];
         let rows = self.choice("rows", rows, &kinds, p, window, cx, |p, v| p.rows = v);
+        // On a Mac the Dock takes the place of the tray, and keeps what is minimised anyway.
+        let mac = cfg!(target_os = "macos");
+        let tray = if mac && tray == Tray::Both { Tray::Closed } else { tray };
         let kinds = [(Tray::Never, "Never"), (Tray::Closed, "Closed"), (Tray::Both, "Closed or minimised")];
-        let kept = self.choice("tray", tray, &kinds, p, window, cx, |p, v| p.tray = v);
+        let kinds = if mac { &kinds[..2] } else { &kinds[..] };
+        let kept = self.choice("tray", tray, kinds, p, window, cx, |p, v| p.tray = v);
         let nobody = tray != Tray::Never && crate::home::panel(cx) == Some(false);
         let moves = switch("motion", moves == Motion::Full, p, window, cx)
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -295,20 +300,20 @@ impl Berth {
                 vec![
                     line(
                         "Text size",
-                        "Everything grows with it. Ctrl + and Ctrl -",
+                        theme::keys("Everything grows with it. Ctrl + and Ctrl -"),
                         "zoom font scale larger smaller",
                         text,
                         p,
                     ),
                     line("Rows", "By their number: compact from eight containers on", "roomy density height", rows, p),
                     line(
-                        "Stay in the tray when",
+                        if mac { "Stay in the Dock when" } else { "Stay in the tray when" },
                         if nobody {
-                            "Nothing on this desktop shows a tray now, so closing ends Berth"
+                            "Nothing on this desktop shows a tray now, so closing ends Berth".into()
                         } else {
-                            "The links stay up, and Berth is back at once. Ctrl Q ends it"
+                            theme::keys("The links stay up, and Berth is back at once. Ctrl Q ends it")
                         },
-                        "tray icon background minimize minimise close quit hide window",
+                        "tray dock icon background minimize minimise close quit hide window",
                         kept,
                         p,
                     ),

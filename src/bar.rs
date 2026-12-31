@@ -212,7 +212,7 @@ impl Berth {
             .flex_shrink_0()
             .row()
             .gap(u(22.))
-            .pl(u(20.))
+            .pl(chrome::start(window))
             .pr(u(12.))
             .children(chrome::buttons(false, p, window, cx))
             .child(
