@@ -141,11 +141,11 @@ pub fn trouble(text: &str) -> bool {
         .any(|w| (4..=9).contains(&w.len()) && SIGNS.iter().any(|s| w.eq_ignore_ascii_case(s)))
 }
 
-/// The time of a line: of today by the clock, of another day with its date.
+/// The time of a line, to the millisecond: of today by the clock, of another day with its date.
 pub fn clock(ms: i64, zone: &jiff::tz::TimeZone, today: jiff::civil::Date) -> String {
     let Ok(t) = jiff::Timestamp::from_millisecond(ms) else { return String::new() };
     let t = t.to_zoned_datetime(zone.clone());
-    if t.date() == today { t.strftime("%H:%M:%S").to_string() } else { t.strftime("%-d %b %H:%M").to_string() }
+    t.strftime(if t.date() == today { "%H:%M:%S%.3f" } else { "%Y-%m-%d %H:%M:%S%.3f" }).to_string()
 }
 
 #[cfg(test)]
@@ -218,7 +218,7 @@ mod tests {
     fn a_line_of_another_day_has_its_date() {
         let zone = jiff::tz::TimeZone::UTC;
         let day = |d| jiff::civil::date(2026, 12, d);
-        assert_eq!(clock(1798167324000, &zone, day(25)), "02:55:24");
-        assert_eq!(clock(1798167324000, &zone, day(28)), "25 Dec 02:55");
+        assert_eq!(clock(1798167324042, &zone, day(25)), "02:55:24.042");
+        assert_eq!(clock(1798167324000, &zone, day(28)), "2026-12-25 02:55:24.000");
     }
 }

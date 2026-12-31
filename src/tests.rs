@@ -1762,14 +1762,14 @@ fn pictures() {
     d.shot("6-dark");
     d.with(|b, _, cx| {
         let first = b.lines.back().map_or(0, |l| l.at);
-        let all = (1..250).map(|i| demo::said(i, first + i as i64 * 1900));
+        let all = (1..250).map(|i| demo::said(i, first + i as i64 * 1873));
         b.hear(all.map(|(who, s)| Wire::Said(b.reading, who, s)).collect(), cx);
         b.log_list.scroll_to_item_strict(120, gpui_kit::ScrollStrategy::Top);
     });
     d.act(|_, _| {});
     d.with(|b, _, cx| {
         let first = b.lines.back().map_or(0, |l| l.at);
-        let all = (1..13).map(|i| demo::said(i, first + i as i64 * 1900));
+        let all = (1..13).map(|i| demo::said(i, first + i as i64 * 1873));
         b.hear(all.map(|(who, s)| Wire::Said(b.reading, who, s)).collect(), cx);
     });
     d.shot("38-logs-scrolled");

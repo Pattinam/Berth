@@ -32,6 +32,7 @@ Pictures: `design/now/*.png`, taken by the tests from the demo (`cargo test pict
 - The projects fold into a strip, and so do the containers beside an open one, to leave its logs more room. (owner) A strip still shows each with its state, and a click still chooses: nobody has to unfold it to go to the next. Only where they do not all have room does it say at its foot how many are below, as +3. (owner) It is kept for the next start.
 - A button with only an icon says what it does when the pointer rests on it. (owner) It names its key too, but only while that key would do the same.
 - Dragging across a graph shows the logs of that stretch of time.
+- A date is always written as in 2026-12-25, the ISO way. (owner) A line of the logs has one only when it is not of today, and its time goes to the millisecond, for lines of several containers are mixed. (owner)
 - Ctrl+P finds everything and runs every command. h j k l and the arrows move. Everything has a key, and `?` shows them all. (owner)
 - The app must never feel slow, as the film of the mock-up did. (owner) Movements take 0.1 to 0.2 s, nothing waits for one, and leaving is quicker than arriving. Live figures do not glide. Reduced motion is respected.
 - The ground under the chosen one of several side by side glides to the next one, and everywhere alike: computers, pages, choices in the settings, graphs, times, tabs, logs. (owner)

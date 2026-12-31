@@ -627,6 +627,9 @@ impl Berth {
         };
         let names: Vec<SharedString> = site.at().map(|at| site.shorts[at].clone()).unwrap_or_default();
         let longest = names.iter().map(|n| n.chars().count()).max().unwrap_or(0).min(18) as f32;
+        // The oldest is the first: if that one is of today, no line has a date.
+        let dated = self.shown.first().and_then(|i| self.lines.get(*i)).is_some_and(|l| l.when.len() > 12);
+        let time = if dated { 182. } else { 102. };
         let pal = *p;
         let list = uniform_list(
             "lines",
@@ -648,7 +651,7 @@ impl Berth {
                             .flex()
                             .px(u(22.))
                             .whitespace_nowrap()
-                            .child(div().w(u(100.)).flex_shrink_0().text_color(pal.faint).child(l.when.clone()))
+                            .child(div().w(u(time)).flex_shrink_0().text_color(pal.faint).child(l.when.clone()))
                             .when(who, |d| {
                                 d.child(
                                     div()
