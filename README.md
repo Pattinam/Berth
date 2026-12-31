@@ -1,6 +1,7 @@
 <h1><img src="assets/desktop/berth-tile.svg" width="48" align="center" alt=""> Berth</h1>
 
 [![Check](https://github.com/Pattinam/berth/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Pattinam/berth/actions/workflows/check.yml)
+[![Check on a Mac](https://github.com/Pattinam/berth/actions/workflows/check-mac.yml/badge.svg?branch=main)](https://github.com/Pattinam/berth/actions/workflows/check-mac.yml)
 [![Release](https://img.shields.io/github/v/release/Pattinam/berth?label=release&color=2468b4)](https://github.com/Pattinam/berth/releases/latest)
 [![Packages for apt and yum](https://img.shields.io/badge/packages-apt%20%7C%20yum-1f8069)](https://software.arunc.dev)
 [![Linux and macOS](https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS-c47a12)](#install-it)
@@ -73,8 +74,8 @@ no updates come by themselves.
 
 The [releases](https://github.com/pattinam/berth/releases) after 0.4.0 have a `.dmg` too, for macOS 12 and newer, on Apple's
 processors and Intel's. It is tried on GitHub's Macs only, so tell what goes wrong on yours. Drag Berth to the
-Applications. It is not signed with an Apple account, so the first time macOS will not open it: allow it in System
-Settings, Privacy & Security, with "Open Anyway".
+Applications. It is not signed with an Apple account, so the first time macOS says that "Berth" was not opened.
+Press "Done", not "Move to Trash", and allow it in System Settings, Privacy & Security, with "Open Anyway".
 
 Berth shows the containers of Podman's machine that is running (`podman machine start`). `Cmd` takes the place of `Ctrl`,
 and the Dock that of the tray.
