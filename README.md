@@ -42,9 +42,23 @@ It is young, and will change.
 
 ## Install it
 
-For Debian 12, Ubuntu 22.04, Fedora and newer: [software.arunc.dev](https://software.arunc.dev) has the few lines for apt
-and dnf, and updates come with the others of your system. The files are also in the
-[releases](https://github.com/pattinam/berth/releases).
+From a [repository of packages](https://github.com/pattinam/packages) for apt and yum, so that new versions come with the
+updates of your system. For x86-64 processors.
+
+Debian 12, Ubuntu 22.04 and later:
+
+    sudo install -d /etc/apt/keyrings
+    sudo curl -fsSo /etc/apt/keyrings/pattinam.asc https://software.arunc.dev/key.asc
+    sudo curl -fsSo /etc/apt/sources.list.d/pattinam.sources https://software.arunc.dev/pattinam.sources
+    sudo apt update && sudo apt install berth
+
+Fedora, CentOS Stream 10 (`yum` or `dnf`, they are the same):
+
+    sudo curl -fsSo /etc/yum.repos.d/pattinam.repo https://software.arunc.dev/pattinam.repo
+    sudo yum install berth
+
+Or take the `.deb` or `.rpm` from the [releases](https://github.com/pattinam/berth/releases) and install it by hand; then
+no updates come by themselves.
 
 ## Try it from the source
 
