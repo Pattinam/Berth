@@ -68,7 +68,7 @@ const HERE: &[Set] = &[
         up: false,
         boxes: &[
             ("camera", "localhost/camera:0.9", 655, 14.2, Some((18080, 8080, false))),
-            ("catalogue", "docker.io/library/postgres:18", 290, 1.9, None),
+            ("catalog", "docker.io/library/postgres:18", 290, 1.9, None),
             ("dome", "localhost/dome:0.9", 164, 0.4, None),
             ("weather", "localhost/weather:0.9", 61, 0.1, None),
         ],
@@ -336,7 +336,7 @@ pub fn stores(key: &str) -> Stores {
     let users = [
         ("bakery_mongo", "bakery/mongodb"),
         ("bakery_pgdata", "bakery/postgres"),
-        ("observatory_pgdata", "observatory/catalogue"),
+        ("observatory_pgdata", "observatory/catalog"),
     ];
     let disk = Disk {
         images: images.iter().map(|i| i.size * 3 / 4).sum(),

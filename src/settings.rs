@@ -66,7 +66,7 @@ impl Section {
             Section::Usage => "What Berth itself needs, and how quickly it answers",
             Section::Computers => "Where your containers run",
             Section::Keys => "Everything can be done from the keyboard",
-            Section::About => "Version, licence and thanks",
+            Section::About => "Version, license and thanks",
         }
     }
 }
@@ -262,7 +262,7 @@ impl Berth {
                 ),
             );
         let names: Vec<&str> = theme::presets(dark).map(|t| t.name).collect();
-        Row::new(format!("{when} theme colours {}", names.join(" ")), is)
+        Row::new(format!("{when} theme colors colours {}", names.join(" ")), is)
     }
 
     fn appearance(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Vec<Part> {
@@ -274,10 +274,10 @@ impl Berth {
         let text = self.choice("text", text, &crate::app::TEXTS, p, window, cx, |p, v| p.text = v);
         let kinds = [(Rows::Auto, "By their number"), (Rows::Roomy, "Roomy"), (Rows::Compact, "Compact")];
         let rows = self.choice("rows", rows, &kinds, p, window, cx, |p, v| p.rows = v);
-        // On a Mac the Dock takes the place of the tray, and keeps what is minimised anyway.
+        // On a Mac the Dock takes the place of the tray, and keeps what is minimized anyway.
         let mac = cfg!(target_os = "macos");
         let tray = if mac && tray == Tray::Both { Tray::Closed } else { tray };
-        let kinds = [(Tray::Never, "Never"), (Tray::Closed, "Closed"), (Tray::Both, "Closed or minimised")];
+        let kinds = [(Tray::Never, "Never"), (Tray::Closed, "Closed"), (Tray::Both, "Closed or minimized")];
         let kinds = if mac { &kinds[..2] } else { &kinds[..] };
         let kept = self.choice("tray", tray, kinds, p, window, cx, |p, v| p.tray = v);
         let nobody = tray != Tray::Never && crate::home::panel(cx) == Some(false);
@@ -290,7 +290,7 @@ impl Berth {
             part(
                 "Theme",
                 vec![
-                    line("Light or dark", "", "theme mode colours match the system", mode, p),
+                    line("Light or dark", "", "theme mode colors colours match the system", mode, p),
                     self.themes(true, p, cx),
                     self.themes(false, p, cx),
                 ],
@@ -712,7 +712,7 @@ impl Berth {
         };
         vec![part("", vec![
             say("Berth", format!("Version {}, in Rust.", env!("CARGO_PKG_VERSION"))),
-            say("Licence", "Apache License, version 2.0. It comes without any warranty.".into()),
+            say("License", "Apache License, version 2.0. It comes without any warranty.".into()),
             say("Thanks", "To BoltTorrent by Piwqust (Apache), for its movement, themes and settings; to GPUI by Zed Industries and GPUI Kit by Longbridge (Apache); to the with icons set (MIT); and to Archivo and Commit Mono (Open Font License).".into()),
         ])]
     }

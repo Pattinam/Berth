@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- berth's mark: four boxes on a quay. SPDX-License-Identifier: Apache-2.0
        It has no ground of its own: the menu's or the taskbar's shows through, dark or light, as in the tray.
-       The colours are seen on both, and are those of src/tray.rs. -->
+       The colors are seen on both, and are those of src/tray.rs. -->
   <g transform="translate(2 12.625) scale(2.5)">
     <rect width="7" height="5" rx="1" fill="#d08620"/>
     <rect x="8.5" width="7" height="5" rx="1" fill="#26967a"/>

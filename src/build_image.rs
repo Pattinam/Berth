@@ -260,7 +260,7 @@ pub fn build(
     Ok(end.success())
 }
 
-/// What a line looks like in the end: without colours, and only the last of what was written over itself.
+/// What a line looks like in the end: without colors, and only the last of what was written over itself.
 fn clean(line: &str) -> String {
     let last = line.trim_end_matches('\r').rsplit('\r').next().unwrap_or_default();
     let (mut out, mut all) = (String::new(), last.chars().peekable());

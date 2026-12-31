@@ -1,5 +1,5 @@
 //! What the user has chosen (`~/.config/berth/settings.toml`) and what berth has seen
-//! (`~/.local/state/berth/seen.json`: colours, last use of memory, the place of the window).
+//! (`~/.local/state/berth/seen.json`: colors, last use of memory, the place of the window).
 
 use std::{
     collections::BTreeMap,
@@ -42,7 +42,7 @@ pub enum Tray {
     Never,
     /// When the window is closed.
     Closed,
-    /// When it is closed or minimised.
+    /// When it is closed or minimized.
     #[default]
     Both,
 }
@@ -124,7 +124,7 @@ pub fn valid_host(name: &str) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Seen {
-    /// A project keeps its colour on every computer.
+    /// A project keeps its color on every computer.
     pub colours: BTreeMap<String, u8>,
     /// Computer, then container: its last use of memory, in bytes.
     pub memory: BTreeMap<String, BTreeMap<String, u64>>,

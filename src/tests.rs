@@ -1813,7 +1813,7 @@ fn pictures() {
 
     let mut d = Desk::new();
     d.press("ctrl-, ctrl-f");
-    d.act(|w, cx| w.input("colours", cx));
+    d.act(|w, cx| w.input("colors", cx));
     d.shot("19-settings-search");
     d.press("escape escape l j j enter tab ctrl-f");
     d.act(|w, cx| w.input("data", cx));
@@ -1920,9 +1920,9 @@ fn pictures() {
     d.with(|b, _, cx| {
         let job = b.last_job;
         let step = |id: &str, p| Wire::Step(job, Step::Phase(format!("observatory/{id}"), p));
-        b.demo_state.insert("observatory/catalogue".into(), State::Running);
+        b.demo_state.insert("observatory/catalog".into(), State::Running);
         let ready = Phase::Ready(std::time::Duration::from_millis(1240), std::time::Instant::now());
-        let all = [step("catalogue", ready), step("camera", Phase::Starting)];
+        let all = [step("catalog", ready), step("camera", Phase::Starting)];
         let wait = ["dome", "weather"].map(|n| step(n, Phase::Waits("observatory/camera".into())));
         b.hear(all.into_iter().chain(wait).collect(), cx);
         b.demo_look(46, cx);

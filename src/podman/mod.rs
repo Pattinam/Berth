@@ -386,7 +386,7 @@ fn said(line: &[u8]) -> Option<Said> {
     Some(Said { at, text: plain(text) })
 }
 
-/// Without the colours and cursor moves meant for a terminal; at most 2000 letters of it.
+/// Without the colors and cursor moves meant for a terminal; at most 2000 letters of it.
 fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len().min(2000));
     let mut it = text.chars().peekable();

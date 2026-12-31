@@ -20,7 +20,7 @@ outlined is stopped. Below are the project's containers, with processor, memory,
 
 - **Start, stop and restart** a project or one container. Containers start in the order they need each other, and each
   row says what it waits for. If one fails, Berth says why.
-- **Stays in the tray** when its window is closed or minimised, with the links up. A click on the icon brings it back at
+- **Stays in the tray** when its window is closed or minimized, with the links up. A click on the icon brings it back at
   once, and another puts it away. There is only
   one Berth at a time: a second start shows the first. Settings, Appearance says when; `Ctrl Q` ends it.
 - **See what Berth itself uses**, in the settings under Usage: processor, memory, graphics card, and how quickly it
@@ -109,7 +109,7 @@ Berth uses the SSH keys and settings you have, and opens no port.
 
 ## Where things are kept
 
-Settings in `~/.config/berth/settings.toml`. What Berth has seen (colours, folders, the last use of memory) in
+Settings in `~/.config/berth/settings.toml`. What Berth has seen (colors, folders, the last use of memory) in
 `~/.local/state/berth`. Copies of volumes in `~/berth-copies`, by computer; `podman volume import` puts one back.
 
 ## Keys

@@ -22,7 +22,7 @@ Thank you for looking. Read `DESIGN.md` first: it is short, and holds the decisi
 | `home.rs` `tray.rs` `single.rs` | the window coming and going, the icon in the tray, and only one Berth at a time |
 | `mac.rs` | what is different on a Mac: Podman's machine, the menu, the terminals |
 | `deck.rs` | how boxes are laid out and drawn |
-| `motion.rs` `theme.rs` `chrome.rs` | movement, colours and letters, the window's frame |
+| `motion.rs` `theme.rs` `chrome.rs` | movement, colors and letters, the window's frame |
 | `demo.rs` | two invented computers, for `--demo`, the tests and the pictures |
 
 News goes one way: a thread hears from Podman, sends `News`, `Berth::hear` takes it in, and only if something
@@ -68,7 +68,7 @@ try.
   `tools/test-podman.sh` or `tools/test-computer.sh`.
 - **Deleting is asked for**, and answered with `y` or a click, never with Enter.
 - **No real names** of projects, computers or people in code, tests or pictures. The demo has some to use.
-- Code taken from elsewhere is named at the top of its file and in `NOTICE`, and its licence has to fit Apache 2.0. So nothing of
+- Code taken from elsewhere is named at the top of its file and in `NOTICE`, and its license has to fit Apache 2.0. So nothing of
   BoltTorrent after 2.4.1, for it is under the GPL since then.
 
 ## Tools

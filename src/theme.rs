@@ -1,5 +1,5 @@
-//! Colours, letters and sizes. berth's own two themes, and those of BoltTorrent 2.4.1
-//! (`theme.rs`, Copyright 2026 Piwqust, Apache-2.0), whose colours were put into
+//! Colors, letters and sizes. berth's own two themes, and those of BoltTorrent 2.4.1
+//! (`theme.rs`, Copyright 2026 Piwqust, Apache-2.0), whose colors were put into
 //! the places that berth has.
 
 use std::{borrow::Cow, cell::Cell};
@@ -43,7 +43,7 @@ pub const WIDE: &str = "Archivo Wide";
 pub const CLOSE: &str = "Archivo Close";
 pub const MONO: &str = "CommitMono";
 
-/// The colours a theme is made of, 0xRRGGBB.
+/// The colors a theme is made of, 0xRRGGBB.
 pub struct Preset {
     pub key: &'static str,
     pub name: &'static str,
@@ -81,7 +81,7 @@ pub const PRESETS: [Preset; 12] = [
     Preset { key: "parchment", name: "Parchment", dark: false, ground: 0xf5eedb, panel: 0xfdf6e3, raise: 0xfffcf3, ink: 0x2f3d43, soft: 0x4a5c63, faint: 0x5e6c70, line: 0xe0d7bd, hair: 0xece4cd, sel: 0xeee6cf, btn: 0x1f6fb0, btnt: 0xffffff, warn: 0x896300, ok: 0x597200, ghost: 0xb5ad95 },
 ];
 
-/// The colours projects get, in this order. Orange-red is kept for warnings.
+/// The colors projects get, in this order. Orange-red is kept for warnings.
 const PROJECTS: [u32; 8] = [0x2468b4, 0xc47a12, 0x1f8069, 0x8b4c94, 0x6d8420, 0x2a8aa0, 0xad4f7c, 0x5e5cb0];
 pub const COLOURS: u8 = PROJECTS.len() as u8;
 
@@ -201,7 +201,7 @@ pub fn tnum() -> FontFeatures {
     FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
 }
 
-/// The library's own parts (text boxes, scroll bars, the window's frame) in our colours.
+/// The library's own parts (text boxes, scroll bars, the window's frame) in our colors.
 pub fn init(cx: &mut App) {
     let _ = cx.text_system().add_fonts(FONTS.iter().map(|f| Cow::Borrowed(*f)).collect());
     let mut theme = Theme::default();
@@ -243,7 +243,7 @@ pub fn apply(cx: &mut App, prefs: &Prefs, dark: bool) {
     });
 }
 
-/// An icon in the colour of the words around it, or in its own.
+/// An icon in the color of the words around it, or in its own.
 pub fn icon(name: &str, size: f32) -> gpui_kit::Svg {
     svg().path(SharedString::from(format!("icons/{name}.svg"))).size(u(size)).flex_shrink_0()
 }

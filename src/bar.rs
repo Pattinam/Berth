@@ -32,7 +32,7 @@ pub const DECK: f32 = 196.;
 /// The quay stands so far under the deck's upper edge.
 const QUAY: f32 = 161.;
 
-/// The mark: four boxes on a quay, in the colours of projects.
+/// The mark: four boxes on a quay, in the colors of projects.
 fn mark(p: &Palette) -> impl IntoElement {
     let ink = p.ink;
     canvas(
