@@ -33,7 +33,7 @@ one that does less: it shows what your projects run, with live logs, and starts,
 | Other computers over SSH | built in, with your SSH settings | built in, off at first, needs an ed25519 key |
 | License | Apache-2.0 | Apache-2.0 |
 
-Berth 0.4.0 and Podman Desktop 1.31.0, as of 2026-12-30. Berth is young, and will change.
+Berth 0.5.0 and Podman Desktop 1.31.0, as of 2027-01-01. Berth is young, and will change.
 
 ## Install it
 
@@ -53,7 +53,7 @@ Berth needs Podman, with its socket on: `systemctl --user enable --now podman.so
 
 Or take a `.deb` or `.rpm` from the [releases](https://github.com/pattinam/berth/releases). Those do not update by themselves.
 
-**macOS 12 and later:** releases after 0.4.0 have a `.dmg`. It is not signed with an Apple account, so macOS blocks the
+**macOS 12 and later:** take the `.dmg` from the releases. It is not signed with an Apple account, so macOS blocks the
 first start: press "Done", not "Move to Trash", then "Open Anyway" in System Settings, Privacy & Security. Berth shows the
 containers of the Podman machine that is running. It was tried on GitHub's Macs only, so please tell what goes wrong on yours.
 
@@ -102,7 +102,7 @@ To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md): it says what
 
 ## License
 
-Apache 2.0, see [LICENSE](LICENSE). Parts of the
+Apache 2.0, see [LICENSE](LICENSE). Versions up to 0.4.0 were released under the GNU GPL. Parts of the
 window come from [BoltTorrent](https://github.com/Piwqust/BoltTorrent) 2.4.1 by Piwqust; [NOTICE](NOTICE) names everyone's work.
 
 There is also a Berth written in [Blood](https://blood-lang.org): [berth-blood](https://github.com/pattinam/berth-blood).
