@@ -102,7 +102,7 @@ To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md): it says what
 
 ## License
 
-Apache 2.0, see [LICENSE](LICENSE). Versions up to 0.4.0 were released under the GNU GPL. Parts of the
-window come from [BoltTorrent](https://github.com/Piwqust/BoltTorrent) 2.4.1 by Piwqust; [NOTICE](NOTICE) names everyone's work.
+Copyright 2026-2027 Arun Chandrasekaran. Apache 2.0, see [LICENSE](LICENSE). Versions up to 0.4.0 were released
+under the GNU GPL. Parts of the window come from [BoltTorrent](https://github.com/Piwqust/BoltTorrent) 2.4.1 by Piwqust; [NOTICE](NOTICE) names everyone's work.
 
 There is also a Berth written in [Blood](https://blood-lang.org): [berth-blood](https://github.com/pattinam/berth-blood).

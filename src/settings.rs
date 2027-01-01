@@ -712,7 +712,7 @@ impl Berth {
         };
         vec![part("", vec![
             say("Berth", format!("Version {}, in Rust.", env!("CARGO_PKG_VERSION"))),
-            say("License", "Apache License, version 2.0. It comes without any warranty.".into()),
+            say("License", "Copyright 2026-2027 Arun Chandrasekaran. Apache License, version 2.0. It comes without any warranty.".into()),
             say("Thanks", "To BoltTorrent by Piwqust (Apache), for its movement, themes and settings; to GPUI by Zed Industries and GPUI Kit by Longbridge (Apache); to the with icons set (MIT); and to Archivo and Commit Mono (Open Font License).".into()),
         ])]
     }

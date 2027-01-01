@@ -3,7 +3,7 @@ name: berth
 arch: amd64
 version: ${VERSION}
 section: utils
-maintainer: Arun <carun@protonmail.com>
+maintainer: Arun Chandrasekaran <carun@protonmail.com>
 description: |
   Podman containers by project, on this computer and others.
   Berth shows each project as a stack of boxes with live figures and logs, and
