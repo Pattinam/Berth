@@ -7,7 +7,10 @@ use std::{collections::BTreeMap, io, path::Path, thread, time::Duration};
 
 use serde_json::{Value, json};
 
-use crate::podman::{API, http};
+use crate::{
+    podman::{API, http},
+    words::{absolute, in_machine, slashes},
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Port {
@@ -35,7 +38,7 @@ pub struct Place {
 
 impl Place {
     pub fn folder(&self) -> bool {
-        self.from.starts_with('/')
+        absolute(&self.from)
     }
 }
 
@@ -91,8 +94,15 @@ pub fn port(line: &str) -> Result<Port, String> {
 /// `home`: what `~` stands for on the computer where it will run.
 pub fn place(line: &str, home: &str) -> Result<Place, String> {
     let line = line.strip_prefix("-v ").unwrap_or(line).trim();
-    let mut parts = line.splitn(3, ':');
+    // The colon of a drive is none of those between the parts: `C:/x:/y`. But `c:/y` is a volume with a short name.
+    let whole = slashes(line);
+    let drive = !whole.starts_with('/')
+        && absolute(&whole)
+        && whole[2..].split(':').nth(1).is_some_and(|to| to.starts_with('/'));
+    let (drive, rest) = if drive { whole.split_at(2) } else { ("", line) };
+    let mut parts = rest.splitn(3, ':');
     let (from, to) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+    let from = &format!("{drive}{from}");
     if from.is_empty() || to.is_empty() {
         return Err("write it as name:/where/in/it".into());
     }
@@ -103,10 +113,10 @@ pub fn place(line: &str, home: &str) -> Result<Place, String> {
         Some(rest) if (rest.is_empty() || rest.starts_with('/')) && !home.is_empty() => format!("{home}{rest}"),
         _ => from.to_owned(),
     };
-    if from.starts_with('.') || (!from.starts_with('/') && from.contains('/')) {
-        return Err("a folder begins with / or ~".into());
+    if from.starts_with('.') || (!absolute(&from) && from.contains('/')) {
+        return Err(if cfg!(windows) { "a folder begins with C:/ or ~" } else { "a folder begins with / or ~" }.into());
     }
-    if !from.starts_with('/') && !named(&from) {
+    if !absolute(&from) && !named(&from) {
         return Err(format!("{from} is no name for a volume"));
     }
     let how = parts.next().unwrap_or_default().split(',').filter(|o| !o.is_empty()).map(str::to_owned).collect();
@@ -237,7 +247,7 @@ fn spec(p: &Plan) -> Value {
         .iter()
         .map(|x| {
             let how: Vec<&str> = ["rbind"].into_iter().chain(x.how.iter().map(String::as_str)).collect();
-            json!({"Type": "bind", "Source": x.from, "Destination": x.to, "Options": how})
+            json!({"Type": "bind", "Source": in_machine(&x.from), "Destination": x.to, "Options": how})
         })
         .collect();
     let volumes: Vec<Value> = volumes.iter().map(|x| json!({"Name": x.from, "Dest": x.to, "Options": x.how})).collect();
@@ -305,6 +315,10 @@ mod tests {
         let p = place("~/src/shop:/app:ro,z", "/home/you").unwrap();
         assert_eq!((p.from.as_str(), p.to.as_str(), p.folder()), ("/home/you/src/shop", "/app", true));
         assert_eq!(p.how, ["ro", "z"]);
+        let p = place(r"C:\Users\you\shop:/app:ro", "").unwrap();
+        assert_eq!((p.from.as_str(), p.to.as_str(), p.how.len(), p.folder()), ("C:/Users/you/shop", "/app", 1, true));
+        let p = place("v:/data:ro", "").unwrap();
+        assert_eq!((p.from.as_str(), p.to.as_str(), p.folder()), ("v", "/data", false));
         assert!(!place("shop-data:/data", "").unwrap().folder());
         for wrong in ["/data", "data", "x:data", "./here:/x", "a/b:/x", "a b:/x", "~you:/x", ":/x"] {
             assert!(place(wrong, "/home/you").is_err(), "{wrong}");

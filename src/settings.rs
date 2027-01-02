@@ -75,6 +75,9 @@ fn card(p: &Palette) -> Div {
     div().col().rounded(px(12.)).border_1().border_color(p.line).bg(p.panel)
 }
 
+/// The tests have the demo's computers on every system.
+const NO_OTHERS: bool = cfg!(all(windows, not(test)));
+
 /// One row of a card, and the words by which it is found.
 struct Row {
     words: String,
@@ -645,44 +648,52 @@ impl Berth {
         }
         let typed = self.add_box.read(cx).value().trim().trim_start_matches("ssh ").to_owned();
         let good = prefs::valid_host(&typed);
-        list.push(Row::new(
-            "computers add a computer ssh host machine",
-            div()
-                .row()
-                .gap(u(10.))
-                .px(u(18.))
-                .py(u(12.))
-                .child(
-                    div()
-                        .rest()
-                        .h(u(34.))
-                        .row()
-                        .px(u(4.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(p.line)
-                        .bg(p.raise)
-                        .child(Input::new(&self.add_box).appearance(false)),
-                )
-                .child(
-                    div()
-                        .id("add-computer")
-                        .h(u(34.))
-                        .px(u(16.))
-                        .middle()
-                        .rounded(px(8.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .bg(if good { p.btn } else { p.sel })
-                        .text_color(if good { p.btnt } else { p.faint })
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_computer(window, cx)))
-                        .child("Add"),
-                ),
-        ));
+        // Where there is no way to another one, none is offered.
+        if !NO_OTHERS {
+            list.push(Row::new(
+                "computers add a computer ssh host machine",
+                div()
+                    .row()
+                    .gap(u(10.))
+                    .px(u(18.))
+                    .py(u(12.))
+                    .child(
+                        div()
+                            .rest()
+                            .h(u(34.))
+                            .row()
+                            .px(u(4.))
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(p.line)
+                            .bg(p.raise)
+                            .child(Input::new(&self.add_box).appearance(false)),
+                    )
+                    .child(
+                        div()
+                            .id("add-computer")
+                            .h(u(34.))
+                            .px(u(16.))
+                            .middle()
+                            .rounded(px(8.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .bg(if good { p.btn } else { p.sel })
+                            .text_color(if good { p.btnt } else { p.faint })
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_computer(window, cx)))
+                            .child("Add"),
+                    ),
+            ));
+        }
         vec![Part {
             title: "Your computers",
             rows: list,
-            under: "Berth reaches another computer through SSH with the key you already have, and opens no port on it. \
-                    It needs Podman's socket there: systemctl --user enable --now podman.socket",
+            under: if NO_OTHERS {
+                "Berth on Windows shows the Podman of this computer. It can not reach others yet: the SSH that Windows \
+                 comes with does not bring their sockets here"
+            } else {
+                "Berth reaches another computer through SSH with the key you already have, and opens no port on it. \
+                    It needs Podman's socket there: systemctl --user enable --now podman.socket"
+            },
         }]
     }
 

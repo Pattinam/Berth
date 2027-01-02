@@ -214,6 +214,8 @@ impl Berth {
             .gap(u(22.))
             .pl(chrome::start(window))
             .pr(u(12.))
+            .relative()
+            .children(chrome::ground())
             .children(chrome::buttons(false, p, window, cx))
             .child(
                 div()
@@ -223,11 +225,13 @@ impl Berth {
                     .child(mark(p))
                     .child(div().font_family(theme::WIDE).font_weight(FontWeight::BOLD).text(18.).child("Berth")),
             )
-            .child(machines)
-            .child(div().relative().row().gap(u(2.)).child(under).children(pages))
+            .child(chrome::stands(machines))
+            .child(chrome::stands(div().relative().row().gap(u(2.)).child(under).children(pages)))
             .child(div().flex_1())
-            .child(find)
-            .child(div().row().gap(u(8.)).child(settings).children(chrome::buttons(true, p, window, cx)));
+            .child(chrome::stands(find))
+            .child(
+                chrome::stands(div().row().gap(u(8.))).child(settings).children(chrome::buttons(true, p, window, cx)),
+            );
         chrome::drag(bar, window, cx).into_any_element()
     }
 

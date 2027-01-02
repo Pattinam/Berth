@@ -3,6 +3,8 @@
 //! The bar that moves the window is from BoltTorrent 2.4.1 (`chrome.rs`), Copyright 2026 Piwqust,
 //! Apache-2.0. Changed for berth.
 
+#[cfg(windows)]
+use gpui_kit::WindowControlArea;
 use gpui_kit::{
     App, ClickEvent, Corners, Decorations, Div, InteractiveElement as _, MouseButton, MouseDownEvent, MouseMoveEvent,
     ParentElement as _, Pixels, Point, Role, Stateful, StatefulInteractiveElement as _, Styled as _, Window,
@@ -59,18 +61,32 @@ pub fn drag(bar: Stateful<Div>, window: &mut Window, cx: &mut App) -> Stateful<D
             window.start_window_move();
         }
     })
-    .on_click(|e: &ClickEvent, window, _| {
+    .on_click(|_e: &ClickEvent, _window, _| {
         // What it does there is the user's choice.
         #[cfg(target_os = "macos")]
-        if e.click_count() == 2 {
-            window.titlebar_double_click();
+        if _e.click_count() == 2 {
+            _window.titlebar_double_click();
         }
         #[cfg(target_os = "linux")]
-        if e.click_count() == 2 && window.window_controls().maximize {
-            window.zoom_window();
+        if _e.click_count() == 2 && _window.window_controls().maximize {
+            _window.zoom_window();
         }
     })
     .on_mouse_down(MouseButton::Right, window_menu)
+}
+
+/// Windows moves a window by itself, by the part of it that is said to be its bar: the ground of ours, which lies
+/// behind all that stands on it.
+pub fn ground() -> Option<Div> {
+    #[cfg(windows)]
+    return Some(div().absolute().inset_0().window_control_area(WindowControlArea::Drag));
+    #[cfg(not(windows))]
+    None
+}
+
+/// What stands on the bar and takes the pointer, so that the ground behind it does not.
+pub fn stands<E: gpui_kit::InteractiveElement>(it: E) -> E {
+    if cfg!(windows) { it.occlude() } else { it }
 }
 
 /// The right button on the bar: the desktop's own menu for the window, if it has one.
@@ -84,13 +100,19 @@ fn window_menu(e: &MouseDownEvent, window: &mut Window, _: &mut App) {
 fn layout(_cx: &App) -> Option<WindowButtonLayout> {
     #[cfg(target_os = "linux")]
     return Some(_cx.button_layout().unwrap_or_else(WindowButtonLayout::linux_default));
-    #[cfg(not(target_os = "linux"))]
+    // Windows leaves them to a window that draws its own bar.
+    #[cfg(windows)]
+    return Some(WindowButtonLayout {
+        left: [None; 3],
+        right: [Some(WindowButton::Minimize), Some(WindowButton::Maximize), Some(WindowButton::Close)],
+    });
+    #[cfg(target_os = "macos")]
     None
 }
 
 /// The window's buttons for one end of our bar.
 pub fn buttons(right: bool, p: &Palette, window: &Window, cx: &App) -> Option<Div> {
-    if !matches!(window.window_decorations(), Decorations::Client { .. }) {
+    if !cfg!(windows) && !matches!(window.window_decorations(), Decorations::Client { .. }) {
         return None;
     }
     let layout = layout(cx)?;
@@ -116,7 +138,7 @@ fn button(which: WindowButton, p: &Palette, maximized: bool) -> Stateful<Div> {
         WindowButton::Close => ("cap-close", icon("cap-close", 18.), "Close"),
     };
     let lit = p.sel;
-    div()
+    let button = div()
         .id(id)
         .role(Role::Button)
         .aria_label(name)
@@ -126,7 +148,16 @@ fn button(which: WindowButton, p: &Palette, maximized: bool) -> Stateful<Div> {
         .rounded(px(8.))
         .text_color(p.soft)
         .hover(move |s| s.bg(lit))
-        .child(sign.text_color(p.soft))
+        .child(sign.text_color(p.soft));
+    // Windows does this one itself, and shows its choice of places for the window over it.
+    #[cfg(windows)]
+    if which == WindowButton::Maximize {
+        return button
+            .occlude()
+            .window_control_area(WindowControlArea::Max)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default());
+    }
+    button
         // The bar must not take the press: it would move the window, or zoom it at the second one.
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();

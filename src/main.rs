@@ -1,4 +1,6 @@
 //! berth: Podman's containers by project, on this computer and others.
+// Windows would open a console beside the window.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod act;
 mod app;
@@ -41,6 +43,11 @@ mod theme;
 #[cfg(target_os = "linux")]
 mod tray;
 mod units;
+#[cfg(not(target_os = "linux"))]
+mod vm;
+#[cfg(windows)]
+mod win;
+mod wire;
 mod words;
 
 use gpui_kit::{AppContext as _, QuitMode};
@@ -48,13 +55,20 @@ use gpui_kit::{AppContext as _, QuitMode};
 use app::Berth;
 
 fn main() {
-    if std::env::args().any(|a| a == "--version") {
+    let version = std::env::args().any(|a| a == "--version");
+    #[cfg(windows)]
+    if version || std::env::var_os("BERTH_TIMES").is_some() {
+        win::speak();
+    }
+    if version {
         println!("berth {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     let demo = std::env::args().any(|a| a == "--demo");
     #[cfg(target_os = "macos")]
-    mac::find_programs();
+    vm::find_programs(mac::FOLDERS.map(Into::into));
+    #[cfg(windows)]
+    vm::find_programs(win::folders());
     let begun = *own::BEGUN.get_or_init(std::time::Instant::now);
     // The demo is a berth of its own, beside the real one.
     let name = if demo { "berth-demo" } else { "berth" };

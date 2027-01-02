@@ -16,6 +16,8 @@ use gpui_kit::{
 use crate::mac::put_up;
 #[cfg(target_os = "linux")]
 use crate::tray::put_up;
+#[cfg(windows)]
+use crate::win::{Stand, put_up};
 use crate::{app::Berth, chrome, own, prefs::Tray};
 
 /// What is asked of berth from outside its window. The Dock and the menu of a Mac ask in their own way.
@@ -30,6 +32,10 @@ pub enum Asked {
     Panel(bool),
 }
 
+/// What holds the tray's icon up, and is told its new lines.
+#[cfg(unix)]
+type Stand = Sender<Vec<String>>;
+
 pub struct Home {
     berth: Entity<Berth>,
     window: Option<AnyWindowHandle>,
@@ -38,7 +44,7 @@ pub struct Home {
     /// A window is on its way.
     opening: bool,
     /// The tray's icon, as long as it is wanted.
-    tray: Option<Sender<Vec<String>>>,
+    tray: Option<Stand>,
     lines: Vec<String>,
     /// Something shows it.
     panel: bool,
@@ -273,6 +279,9 @@ pub fn quit(cx: &mut App) {
     if let Some(w) = window {
         let _ = w.update(cx, |_, window, cx| berth.update(cx, |b, _| b.keep_window(window)));
     }
+    // On Windows it would stay in the tray without its program.
+    #[cfg(windows)]
+    drop(cx.global_mut::<Home>().tray.take());
     cx.quit();
 }
 
@@ -314,7 +323,7 @@ fn raise(window: &Window, leave: Option<&str>) {
     if leave.is_some_and(|l| wayland::activate(window, l).is_some()) {
         return;
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     let _ = leave;
     window.activate_window();
 }

@@ -3,12 +3,14 @@
 
 use std::{
     fs, io,
-    os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _},
     path::{Path, PathBuf},
     time::Duration,
 };
 
-use crate::podman::{self, API, Disk, Image, Volume, http};
+use crate::{
+    podman::{self, API, Disk, Image, Volume, http},
+    prefs,
+};
 
 const LONG: Duration = Duration::from_secs(600);
 
@@ -119,24 +121,25 @@ fn one(socket: &Path, kind: Kind, name: &str) -> io::Result<()> {
 /// Where copies go: a folder of the home that can be seen, one for each computer.
 pub fn copies(computer: &str) -> Option<PathBuf> {
     let here = if computer.is_empty() { "this-computer" } else { computer };
-    Some(PathBuf::from(std::env::var_os("HOME")?).join("berth-copies").join(here.replace(['/', ':'], "-")))
+    Some(std::env::home_dir()?.join("berth-copies").join(here.replace(['/', ':'], "-")))
 }
 
 /// Saves a volume as a tar file that only its owner can read. It has its name only when it is
 /// whole, and never takes the place of an older one.
 pub fn copy(socket: &Path, name: &str, folder: &Path) -> io::Result<PathBuf> {
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+    prefs::private_folder(folder)?;
     let when = jiff::ZonedDateTime::now().strftime("%Y-%m-%d-%H%M%S").to_string();
     let short = if name.len() == 64 { &name[..12] } else { name };
     let to = folder.join(format!("{}-{when}.tar", short.replace('/', "-")));
     let part = to.with_extension("tar.part");
     let write = || -> io::Result<()> {
         let asked = http::ask(socket, &format!("{API}/volumes/{}/export", http::part(name)), Some(LONG))?;
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part)?;
+        let mut file = prefs::private_file(&part)?;
         if io::copy(&mut asked.answer()?, &mut file)? == 0 {
             return Err(io::Error::other("Podman sent nothing"));
         }
         file.sync_all()?;
+        drop(file);
         fs::rename(&part, &to)
     };
     write().inspect_err(|_| {

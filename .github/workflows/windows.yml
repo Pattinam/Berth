@@ -1,0 +1,48 @@
+# Berth for Windows, as an installer. Each release calls this; by hand it makes one to try, which lies at the end of
+# the run.
+name: windows
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: [windows]
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - name: Inno Setup
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - run: tools/package-windows.ps1
+      - name: It installs, opens, and draws a picture
+        run: |
+          $setup = Get-Item target/package/*-setup.exe
+          Start-Process $setup -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NORESTART'
+          $program = "$env:LOCALAPPDATA\Programs\Berth\berth.exe"
+          $env:BERTH_TIMES = '1'
+          $berth = Start-Process $program -ArgumentList '--demo' -PassThru -RedirectStandardError said.txt
+          Start-Sleep 15
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $all = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+          $picture.Save("$PWD\window.png")
+          $ended = $berth.HasExited
+          if (-not $ended) { Stop-Process $berth }
+          Get-Content said.txt
+          if ($ended) { throw 'Berth has ended by itself' }
+          if (-not (Select-String -Quiet 'second picture' said.txt)) { throw 'Berth drew nothing' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Picture of the window
+          path: window.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Berth for Windows
+          path: target/package/*-setup.exe

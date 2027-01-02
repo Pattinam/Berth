@@ -397,6 +397,8 @@ impl Site {
 
     /// The other way round.
     pub fn whole(&self, path: &str) -> String {
+        // Who writes a path of Windows may write it in either way.
+        let path = &if cfg!(windows) { path.replace('\\', "/") } else { path.to_owned() };
         match path.strip_prefix('~') {
             Some(rest) if (rest.is_empty() || rest.starts_with('/')) && !self.home.is_empty() => {
                 format!("{}{rest}", self.home)

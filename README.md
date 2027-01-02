@@ -2,9 +2,10 @@
 
 [![Check](https://github.com/Pattinam/berth/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Pattinam/berth/actions/workflows/check.yml)
 [![Check on a Mac](https://github.com/Pattinam/berth/actions/workflows/check-mac.yml/badge.svg?branch=main)](https://github.com/Pattinam/berth/actions/workflows/check-mac.yml)
+[![Check on Windows](https://github.com/Pattinam/berth/actions/workflows/check-windows.yml/badge.svg?branch=main)](https://github.com/Pattinam/berth/actions/workflows/check-windows.yml)
 [![Release](https://img.shields.io/github/v/release/Pattinam/berth?label=release&color=2468b4)](https://github.com/Pattinam/berth/releases/latest)
 [![Packages for apt and yum](https://img.shields.io/badge/packages-apt%20%7C%20yum-1f8069)](https://software.arunc.dev)
-[![Linux and macOS](https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS-c47a12)](#install-it)
+[![Linux, macOS and Windows](https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS%20%7C%20Windows-c47a12)](#install-it)
 [![Made with GPUI](https://img.shields.io/badge/made%20with-GPUI-8b4c94)](https://www.gpui.rs)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-2468b4?logo=rust)](https://www.rust-lang.org)
 [![For Podman](https://img.shields.io/badge/for-Podman-892ca0?logo=podman&logoColor=white)](https://podman.io)
@@ -21,7 +22,7 @@ one that does less: it shows what your projects run, with live logs, and starts,
 
 | | Berth | Podman Desktop |
 |---|---|---|
-| Runs on | Linux, macOS | Linux, macOS, Windows |
+| Runs on | Linux, macOS, Windows (new) | Linux, macOS, Windows |
 | Made with | Rust and GPUI | TypeScript and Electron |
 | Download for Linux | 17 MB | 114 MB (Flatpak) |
 | Works with | Podman | Podman, Docker, and others |
@@ -30,14 +31,14 @@ one that does less: it shows what your projects run, with live logs, and starts,
 | Pushes images to a registry | no | yes |
 | Extensions | no | yes |
 | systemd units (Quadlet) | built in | with an extension |
-| Other computers over SSH | built in, with your SSH settings | built in, off at first, needs an ed25519 key |
+| Other computers over SSH | built in, with your SSH settings; not from Windows | built in, off at first, needs an ed25519 key |
 | License | Apache-2.0 | Apache-2.0 |
 
 Berth 0.5.0 and Podman Desktop 1.31.0, as of 2027-01-01. Berth is young, and will change.
 
 ## Install it
 
-Berth needs Podman, with its socket on: `systemctl --user enable --now podman.socket` (not on a Mac).
+Berth needs Podman, with its socket on: `systemctl --user enable --now podman.socket` (not on a Mac or Windows).
 
 **Debian 12, Ubuntu 22.04 and later** (x86-64)
 
@@ -56,6 +57,10 @@ Or take a `.deb` or `.rpm` from the [releases](https://github.com/pattinam/berth
 **macOS 12 and later:** take the `.dmg` from the releases. It is not signed with an Apple account, so macOS blocks the
 first start: press "Done", not "Move to Trash", then "Open Anyway" in System Settings, Privacy & Security. Berth shows the
 containers of the Podman machine that is running. It was tried on GitHub's Macs only, so please tell what goes wrong on yours.
+
+**Windows 10 (1809) and later** (x86-64): take the `-setup.exe` from the releases. It is not signed, so Windows blocks the
+first start: choose "More info", then "Run anyway". Berth shows the containers of the Podman machine that is running. It
+can not reach other computers from Windows yet, and was tried on GitHub's Windows only, so please tell what goes wrong on yours.
 
 ## Use it
 
@@ -80,7 +85,7 @@ On a Mac, `Cmd` takes the place of `Ctrl`, and the Dock that of the tray.
 
 **Another computer:** add it in Settings, Computers, by the name you type after `ssh`. Podman's socket has to be on there too.
 
-**Files:** settings are in `~/.config/berth/settings.toml`, saved copies of volumes in `~/berth-copies`.
+**Files:** settings are in `~/.config/berth/settings.toml` (on Windows `%APPDATA%\berth\settings.toml`), saved copies of volumes in `~/berth-copies`.
 
 ## Build it
 
@@ -95,7 +100,8 @@ You need a recent stable Rust (it is made with 1.100). On Debian and Ubuntu also
     sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev
 
 For a desktop without Wayland, add `libxkbcommon-x11-dev` and build with `--features x11`. On a Mac you need Xcode's command
-line tools, and `tools/package-mac.sh` makes the app.
+line tools, and `tools/package-mac.sh` makes the app. On Windows you need Microsoft's C++ build
+tools, and `tools/package-windows.ps1` makes the installer.
 
 To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md): it says what each file does and how to test.
 [DESIGN.md](DESIGN.md) says how Berth should look and behave.

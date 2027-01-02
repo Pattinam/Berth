@@ -5,17 +5,16 @@
 
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
-    os::{
-        fd::{AsRawFd, RawFd},
-        unix::net::UnixStream,
-    },
     path::Path,
     time::Duration,
 };
 
+pub use crate::wire::Closer;
+use crate::wire::{Ears, Wire};
+
 /// An answer whose body is read as it comes. Podman's streams end only when they are closed.
 pub struct Answer {
-    from: BufReader<UnixStream>,
+    from: BufReader<Wire>,
     body: Body,
 }
 
@@ -33,16 +32,6 @@ enum Body {
     UntilClosed,
 }
 
-/// Closes a stream from another thread, which wakes the one that reads it.
-#[derive(Debug)]
-pub struct Closer(UnixStream);
-
-impl Closer {
-    pub fn close(&self) {
-        let _ = self.0.shutdown(std::net::Shutdown::Both);
-    }
-}
-
 fn bad(what: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.into())
 }
@@ -50,7 +39,7 @@ fn bad(what: impl Into<String>) -> io::Error {
 /// A connection and what closes it. Asking and listening are apart, for Podman sends nothing back
 /// for its events until there is one.
 pub struct Asked {
-    stream: UnixStream,
+    stream: Wire,
 }
 
 /// Sends the question. `patience`: how long one read may wait; none for a stream.
@@ -64,20 +53,20 @@ pub fn post(socket: &Path, path: &str, patience: Duration) -> io::Result<Asked> 
 }
 
 fn send(socket: &Path, how: &str, path: &str, give: &str, patience: Option<Duration>) -> io::Result<Asked> {
-    let mut stream = UnixStream::connect(socket)?;
-    stream.set_read_timeout(patience)?;
-    write!(
-        stream,
+    let mut stream = Wire::connect(socket)?;
+    stream.set_patience(patience)?;
+    let all = format!(
         "{how} {path} HTTP/1.1\r\nHost: podman\r\nAccept: */*\r\nContent-Type: application/json\r\nContent-Length: \
          {}\r\nConnection: close\r\n\r\n{give}",
         give.len()
-    )?;
+    );
+    stream.write_all(all.as_bytes())?;
     Ok(Asked { stream })
 }
 
 impl Asked {
     pub fn closer(&self) -> io::Result<Closer> {
-        Ok(Closer(self.stream.try_clone()?))
+        self.stream.closer()
     }
 
     pub fn answer(self) -> io::Result<Answer> {
@@ -93,8 +82,8 @@ impl Asked {
     }
 
     /// For one who listens to many of them at once.
-    pub fn piecemeal(self) -> io::Result<Pieces> {
-        self.stream.set_nonblocking(true)?;
+    pub fn piecemeal(mut self, ears: &Ears) -> io::Result<Pieces> {
+        ears.take(&mut self.stream)?;
         Ok(Pieces { from: self.stream, raw: Vec::new(), head: None })
     }
 }
@@ -156,19 +145,18 @@ fn size_of_chunk(line: &str) -> io::Result<usize> {
 
 /// An answer that is taken as far as it has come, without waiting for the rest.
 pub struct Pieces {
-    from: UnixStream,
+    from: Wire,
     /// What came and is not yet understood: part of the head, or of a chunk's.
     raw: Vec<u8>,
     head: Option<(u16, Body)>,
 }
 
-impl AsRawFd for Pieces {
-    fn as_raw_fd(&self) -> RawFd {
-        self.from.as_raw_fd()
-    }
-}
-
 impl Pieces {
+    /// What to listen to.
+    pub fn wire(&self) -> &Wire {
+        &self.from
+    }
+
     /// Whether Podman said yes. Until then an error of [`more`](Self::more) is its no, or that it cannot be reached.
     pub fn accepted(&self) -> bool {
         self.head.as_ref().is_some_and(|(status, _)| is_yes(*status))
@@ -356,22 +344,25 @@ mod tests {
     }
 
     fn take(said: &'static [u8]) -> io::Result<Vec<u8>> {
-        let (ours, mut theirs) = UnixStream::pair()?;
-        let (mut pieces, mut all) = (Asked { stream: ours }.piecemeal()?, Vec::new());
+        let (ours, mut theirs) = crate::wire::pair()?;
+        let (_hold, ears) = crate::wire::ears()?;
+        let (mut pieces, mut all) = (Asked { stream: ours }.piecemeal(&ears)?, Vec::new());
         assert!(pieces.more(&mut all)?, "nothing has come, and nothing is over");
         for part in said.chunks(3) {
             theirs.write_all(part)?;
+            ears.wait([pieces.wire()].into_iter());
             if !pieces.more(&mut all)? {
                 return Ok(all);
             }
         }
         drop(theirs);
+        ears.wait([pieces.wire()].into_iter());
         assert!(!pieces.more(&mut all)?);
         Ok(all)
     }
 
     fn wait(said: &'static [u8]) -> io::Result<Vec<u8>> {
-        let (ours, mut theirs) = UnixStream::pair()?;
+        let (ours, mut theirs) = crate::wire::pair()?;
         std::thread::spawn(move || {
             // In crumbs, as a slow line brings it.
             for part in said.chunks(3) {

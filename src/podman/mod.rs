@@ -192,7 +192,7 @@ impl From<RawContainer> for Container {
             unit,
             files: files.as_deref().map(compose_files).unwrap_or_default(),
             project,
-            folder: label(["com.docker.compose.project.working_dir", ""]),
+            folder: label(["com.docker.compose.project.working_dir", ""]).map(|f| crate::words::slashes(&f)),
             service: label(["com.docker.compose.service", "io.podman.compose.service"]),
             name: r.names.into_iter().next().unwrap_or_else(|| r.id.chars().take(12).collect()),
             id: r.id,

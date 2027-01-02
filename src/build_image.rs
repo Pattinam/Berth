@@ -5,7 +5,7 @@
 
 use std::{
     io::{self, Read as _},
-    process::{ChildStdin, Stdio},
+    process::{Child, Stdio},
     sync::{Arc, Mutex},
     thread,
 };
@@ -63,14 +63,54 @@ one() {
 } | head -n 2000 | sort -u
 "#;
 
+/// The same where there is no `find`: what lies in a folder, and `deep` folders below it.
+#[cfg(any(windows, test))]
+fn look(folder: &std::path::Path, deep: usize, out: &mut Vec<String>) {
+    const NOT: [&str; 6] = ["node_modules", "target", "vendor", "venv", "site-packages", "AppData"];
+    let is = |n: &str| {
+        let ends = |e: &str| n.strip_suffix(e).is_some_and(|n| !n.is_empty());
+        matches!(n, "Containerfile" | "Dockerfile")
+            || ["Containerfile.", "Dockerfile."].iter().any(|b| n.starts_with(b))
+            || [".Containerfile", ".Dockerfile", ".containerfile", ".dockerfile"].into_iter().any(ends)
+    };
+    for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        // A link is followed by nobody: it may lead back up.
+        let Ok(kind) = e.file_type() else { continue };
+        if out.len() >= 2000 || name.starts_with('.') || NOT.contains(&name.as_str()) {
+            continue;
+        }
+        if kind.is_dir() && deep > 0 {
+            look(&e.path(), deep - 1, out);
+        } else if kind.is_file() && is(&name) {
+            out.push(crate::words::slashes(&e.path().to_string_lossy()));
+        }
+    }
+}
+
 /// The recipes of a computer; empty: this one. `folders`: those of its projects.
 pub fn find(computer: &str, folders: &[String]) -> io::Result<Vec<Recipe>> {
+    #[cfg(windows)]
+    if computer.is_empty() {
+        let mut all = Vec::new();
+        if let Some(home) = std::env::home_dir() {
+            look(&home, 5, &mut all);
+        }
+        folders.iter().for_each(|f| look(f.as_ref(), 3, &mut all));
+        all.sort();
+        all.dedup();
+        all.retain(|l| is_recipe(l));
+        return Ok(all.into_iter().map(|path| Recipe { path }).collect());
+    }
     let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
     let (_, said, _) = quadlet::ask(computer, FIND, &folders, "")?;
-    let not_one =
-        |f: &str| [".dockerignore", ".containerignore", ".md", ".txt", ".orig", ".bak"].iter().any(|e| f.ends_with(e));
     let all = String::from_utf8_lossy(&said);
-    Ok(all.lines().filter(|l| l.starts_with('/') && !not_one(l)).map(|l| Recipe { path: l.into() }).collect())
+    Ok(all.lines().filter(|l| l.starts_with('/') && is_recipe(l)).map(|l| Recipe { path: l.into() }).collect())
+}
+
+/// Others have such names too.
+fn is_recipe(file: &str) -> bool {
+    ![".dockerignore", ".containerignore", ".md", ".txt", ".orig", ".bak"].iter().any(|e| file.ends_with(e))
 }
 
 /// What is asked for.
@@ -152,7 +192,27 @@ pub fn why(said: &[String]) -> String {
 
 /// Stops a build, from any thread. What it stops is told by its end.
 #[derive(Clone, Default)]
-pub struct Stop(Arc<Mutex<(bool, Option<ChildStdin>)>>);
+pub struct Stop(Arc<Mutex<(bool, Option<Held>)>>);
+
+/// What a build holds on to: it ends when this is dropped.
+#[cfg(unix)]
+type Held = std::process::ChildStdin;
+
+/// What a build holds on to: it ends when this is dropped.
+#[cfg(windows)]
+struct Held(std::os::windows::io::OwnedHandle);
+
+#[cfg(windows)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        // Podman's service sees that nobody listens any more, and gives up the build.
+        // SAFETY: the handle is our own child's, and open. One that has ended already is not touched by it.
+        unsafe {
+            let it = std::os::windows::io::AsRawHandle::as_raw_handle(&self.0);
+            windows_sys::Win32::System::Threading::TerminateProcess(it, 1);
+        }
+    }
+}
 
 impl Stop {
     pub fn stop(&self) {
@@ -165,6 +225,7 @@ impl Stop {
     }
 }
 
+#[cfg(unix)]
 const BUILD: &str = r#"
 exec 3<&0
 file=$1 folder=$2
@@ -208,14 +269,11 @@ pub fn podman() -> Vec<String> {
     if words.is_empty() { vec!["podman".into()] } else { words }
 }
 
-/// Builds with this command for Podman, and tells every line. Whether an image came of it.
-pub fn build(
-    computer: &str,
-    podman: &[String],
-    plan: &Plan,
-    stop: &Stop,
-    tell: &dyn Fn(Vec<String>),
-) -> io::Result<bool> {
+/// A build that goes on, what stops it, and what it says.
+type Begun = (Child, Option<Held>, Option<Box<dyn io::Read>>);
+
+#[cfg(unix)]
+fn by_shell(computer: &str, podman: &[String], plan: &Plan) -> io::Result<Begun> {
     let mut args: Vec<&str> = vec![&plan.file, &plan.folder];
     args.extend(podman.iter().map(String::as_str));
     args.extend(["build", "-t", &plan.image]);
@@ -224,10 +282,50 @@ pub fn build(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+    let (held, out) = (child.stdin.take(), child.stdout.take());
+    Ok((child, held, out.map(|o| Box::new(o) as Box<dyn io::Read>)))
+}
+
+/// Windows has no shell for the script. What Podman's service does with a build that is stopped is its own affair:
+/// the command it was at may go on until it is through.
+#[cfg(windows)]
+fn by_podman(podman: &[String], plan: &Plan) -> io::Result<Begun> {
+    let (first, rest) = podman.split_first().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut file = plan.file.clone();
+    // Of a folder it is the file with the usual name.
+    if file.ends_with('/') {
+        let other = !std::path::Path::new(&format!("{file}Containerfile")).exists()
+            && std::path::Path::new(&format!("{file}Dockerfile")).exists();
+        file.push_str(if other { "Dockerfile" } else { "Containerfile" });
+    }
+    let (out, to) = io::pipe()?;
+    let mut c = crate::away::program(first);
+    c.args(rest).args(["build", "-t", &plan.image, "-f", &file, "--", &plan.folder]);
+    let child = c.stdin(Stdio::null()).stdout(to.try_clone()?).stderr(to).spawn()?;
+    // It holds the writing ends, and what it says would never end.
+    drop(c);
+    let held = std::os::windows::io::AsHandle::as_handle(&child).try_clone_to_owned()?;
+    Ok((child, Some(Held(held)), Some(Box::new(out))))
+}
+
+/// Builds with this command for Podman, and tells every line. Whether an image came of it.
+pub fn build(
+    computer: &str,
+    podman: &[String],
+    plan: &Plan,
+    stop: &Stop,
+    tell: &dyn Fn(Vec<String>),
+) -> io::Result<bool> {
+    #[cfg(windows)]
+    let (mut child, held, out) = by_podman(podman, plan)?;
+    #[cfg(unix)]
+    let (mut child, held, out) = by_shell(computer, podman, plan)?;
+    #[cfg(windows)]
+    let _ = computer;
     {
         let mut to = stop.0.lock().unwrap_or_else(|e| e.into_inner());
         // It may have been stopped before it began.
-        to.1 = child.stdin.take().filter(|_| !to.0);
+        to.1 = held.filter(|_| !to.0);
     }
     let errors = child.stderr.take().map(|mut e| {
         thread::spawn(move || {
@@ -236,7 +334,7 @@ pub fn build(
             String::from_utf8_lossy(&all).into_owned()
         })
     });
-    if let Some(mut out) = child.stdout.take() {
+    if let Some(mut out) = out {
         let (mut some, mut open) = ([0u8; 16384], Vec::new());
         loop {
             let n = out.read(&mut some)?;
@@ -281,6 +379,23 @@ fn clean(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recipes_are_found_without_a_shell() {
+        let root = std::env::temp_dir().join(format!("berth-look-{}", std::process::id()));
+        let all = ["shop/Containerfile", "web.Dockerfile", "a/b/c/Dockerfile.dev", "shop/.git/Dockerfile"];
+        for f in all.iter().chain(&["x/node_modules/Dockerfile", "a/b/c/d/Dockerfile", "notes.txt", ".Dockerfile"]) {
+            std::fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+            std::fs::write(root.join(f), "").unwrap();
+        }
+        let mut found = Vec::new();
+        look(&root, 3, &mut found);
+        found.sort();
+        let at = crate::words::slashes(&root.to_string_lossy());
+        let want = ["a/b/c/Dockerfile.dev", "shop/Containerfile", "web.Dockerfile"];
+        assert_eq!(found, want.map(|f| format!("{}/{f}", at.trim_end_matches('/'))));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
     use std::{
         path::Path,
         time::{Duration, Instant},

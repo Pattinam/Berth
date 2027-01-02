@@ -728,6 +728,7 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "embed-resource",
  "gpui-kit",
  "gpui_renderer_wgpu",
  "image",
@@ -742,6 +743,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

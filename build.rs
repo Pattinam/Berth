@@ -1,8 +1,14 @@
-//! Every icon in `assets/icons` goes into the program.
+//! Every icon in `assets/icons` goes into the program, and on Windows its own too.
 use std::{env, fs, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icons");
+    // Asked of the computer that builds, for only Windows has the tool for it.
+    #[cfg(windows)]
+    {
+        println!("cargo:rerun-if-changed=assets/desktop/berth.ico");
+        embed_resource::compile("assets/desktop/berth.rc", embed_resource::NONE).manifest_optional().unwrap();
+    }
     let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("assets/icons");
     let mut files: Vec<PathBuf> = fs::read_dir(&dir)
         .unwrap()

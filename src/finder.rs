@@ -524,7 +524,7 @@ impl Berth {
         all.sort_by_key(|r| (!of_project(r), r.path.matches('/').count(), r.path.clone()));
         let mut out: Vec<Item> = all.into_iter().take(40).map(one).collect();
         let path = s.whole(typed);
-        if path.len() > 1 && path.starts_with('/') && !known.iter().any(|r| r.path == path) {
+        if path.len() > 1 && crate::words::absolute(&path) && !known.iter().any(|r| r.path == path) {
             let file = path
                 .rsplit('/')
                 .next()

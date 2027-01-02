@@ -167,6 +167,8 @@ fn ticks(stat: &str) -> Option<u64> {
 
 #[cfg(target_os = "macos")]
 pub use crate::mac::look;
+#[cfg(windows)]
+pub use crate::win::{look, time as spent};
 
 /// None where the system does not tell.
 #[cfg(target_os = "linux")]
@@ -208,6 +210,7 @@ pub fn look() -> Option<Look> {
 }
 
 /// The processor time of all threads, finer than the ticks of `/proc`.
+#[cfg(unix)]
 pub fn spent() -> Option<Duration> {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: the system writes into `t`, which lives until then.

@@ -284,7 +284,7 @@ pub fn shell(computer: &str, script: &str, args: &[&str]) -> Command {
     let mut words = vec!["sh".to_owned(), "-c".into(), script, "berth".into()];
     words.extend(args.iter().map(|a| (*a).to_owned()));
     if computer.is_empty() {
-        let mut c = Command::new(&words[0]);
+        let mut c = crate::away::program(&words[0]);
         c.args(&words[1..]);
         c
     } else {
@@ -312,8 +312,8 @@ pub fn ask(computer: &str, script: &str, args: &[&str], give: &str) -> io::Resul
 
 /// All units of a computer.
 pub fn read(computer: &str) -> io::Result<Vec<Unit>> {
-    // A Mac has no systemd to run them.
-    if cfg!(target_os = "macos") && computer.is_empty() {
+    // Only Linux has a systemd to run them.
+    if cfg!(not(target_os = "linux")) && computer.is_empty() {
         return Ok(Vec::new());
     }
     // A shell must see the brackets around the names, and `find` as words of their own.

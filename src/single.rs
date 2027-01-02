@@ -7,10 +7,11 @@
 use std::{
     fs::File,
     io::{BufRead as _, BufReader, Read as _, Write as _},
-    os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+
+use crate::wire::{Listener, Wire};
 
 /// How long a first one that starts or ends just now is waited for.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -18,7 +19,7 @@ const PATIENCE: Duration = Duration::from_secs(3);
 /// Held by the first one as long as it runs.
 pub struct Door {
     lock: File,
-    listener: UnixListener,
+    listener: Listener,
 }
 
 pub enum Start {
@@ -35,6 +36,11 @@ pub fn start(name: &str, leave: Option<&str>) -> Start {
     // A Mac has a folder for each user's passing things, and no name for it.
     #[cfg(target_os = "macos")]
     let folder = folder.or_else(|| Some(std::env::temp_dir()));
+    #[cfg(windows)]
+    let folder = folder.or_else(|| {
+        let own = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Berth");
+        std::fs::create_dir_all(&own).ok().map(|()| own)
+    });
     folder.map_or(Start::Alone, |f| start_in(&f, name, leave, PATIENCE))
 }
 
@@ -42,13 +48,15 @@ fn start_in(folder: &Path, name: &str, leave: Option<&str>, patience: Duration) 
     let socket = folder.join(format!("{name}.sock"));
     let until = Instant::now() + patience;
     loop {
-        let Ok(lock) = File::options().create(true).append(true).open(folder.join(format!("{name}.lock"))) else {
+        // Windows locks only what may be read.
+        let Ok(lock) = File::options().create(true).read(true).append(true).open(folder.join(format!("{name}.lock")))
+        else {
             return Start::Alone;
         };
         if lock.try_lock().is_ok() {
             // Nobody listens there any more: we have the lock.
             let _ = std::fs::remove_file(&socket);
-            return UnixListener::bind(&socket).map_or(Start::Alone, |listener| Start::First(Door { lock, listener }));
+            return Listener::bind(&socket).map_or(Start::Alone, |listener| Start::First(Door { lock, listener }));
         }
         if knock(&socket, leave).is_ok() {
             return Start::Second;
@@ -62,8 +70,10 @@ fn start_in(folder: &Path, name: &str, leave: Option<&str>, patience: Duration) 
 }
 
 fn knock(socket: &Path, leave: Option<&str>) -> std::io::Result<()> {
-    let mut to = UnixStream::connect(socket)?;
-    to.set_read_timeout(Some(Duration::from_secs(1)))?;
+    #[cfg(windows)]
+    crate::win::let_forward();
+    let mut to = Wire::connect(socket)?;
+    to.set_patience(Some(Duration::from_secs(1)))?;
     writeln!(to, "show {}", leave.unwrap_or_default())?;
     let mut answer = [0; 3];
     to.read_exact(&mut answer)?;
@@ -77,10 +87,15 @@ impl Door {
         let work = move || {
             // Held as long as somebody answers here.
             let _lock = lock;
-            for mut from in listener.incoming().flatten() {
-                let _ = from.set_read_timeout(Some(Duration::from_secs(1)));
+            loop {
+                let Ok(mut from) = listener.accept() else {
+                    // Out of something for a moment, perhaps.
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
+                let _ = from.set_patience(Some(Duration::from_secs(1)));
                 let mut line = String::new();
-                let read = BufReader::new((&from).take(4096)).read_line(&mut line);
+                let read = BufReader::new((&mut from).take(4096)).read_line(&mut line);
                 if let (Ok(_), Some(leave)) = (read, line.strip_prefix("show ")) {
                     let leave = leave.trim();
                     show((!leave.is_empty()).then(|| leave.to_owned()));

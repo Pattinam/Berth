@@ -1,5 +1,6 @@
 //! What the user has chosen (`~/.config/berth/settings.toml`) and what berth has seen
-//! (`~/.local/state/berth/seen.json`: colors, last use of memory, the place of the window).
+//! (`~/.local/state/berth/seen.json`: colors, last use of memory, the place of the window). On Windows both are in the
+//! folder `berth` of `%APPDATA%` and `%LOCALAPPDATA%`.
 
 use std::{
     collections::BTreeMap,
@@ -150,8 +151,11 @@ impl Files {
     pub fn own() -> Self {
         let dir = |var: &str, rest: &str| {
             let set = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute());
-            set.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(rest))).map(|p| p.join("berth"))
+            set.or_else(|| Some(std::env::home_dir()?.join(rest))).map(|p| p.join("berth"))
         };
+        if cfg!(windows) {
+            return Files { dirs: dir("APPDATA", "AppData/Roaming").zip(dir("LOCALAPPDATA", "AppData/Local")) };
+        }
         Files { dirs: dir("XDG_CONFIG_HOME", ".config").zip(dir("XDG_STATE_HOME", ".local/state")) }
     }
 
@@ -192,6 +196,22 @@ impl Files {
         let Some((_, state)) = &self.dirs else { return Ok(()) };
         write(&state.join("seen.json"), &serde_json::to_string(s)?)
     }
+}
+
+/// A folder that only its user can look into. On Windows those of the home are so by themselves.
+pub fn private_folder(at: &Path) -> io::Result<()> {
+    let mut how = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut how, 0o700);
+    how.recursive(true).create(at)
+}
+
+/// A new file that only its user can read.
+pub fn private_file(at: &Path) -> io::Result<fs::File> {
+    let mut how = fs::OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut how, 0o600);
+    how.write(true).create_new(true).open(at)
 }
 
 /// Whole or not at all: a full disk or a crash leaves the old file.

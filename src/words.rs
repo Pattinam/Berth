@@ -73,6 +73,29 @@ pub fn image(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
+/// Whether a path of Windows begins with its drive: `C:\x`, `C:/x`.
+fn drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [d, b':', b'/' | b'\\', ..] if d.is_ascii_alphabetic())
+}
+
+/// A path of Windows with `/` between its parts, which Windows takes as well. Any other path is left as it is.
+pub fn slashes(path: &str) -> String {
+    if drive(path) { path.replace('\\', "/") } else { path.to_owned() }
+}
+
+/// Whether a path, with `/` between its parts, says all of where it leads.
+pub fn absolute(path: &str) -> bool {
+    path.starts_with('/') || drive(path)
+}
+
+/// Where Podman's machine has a path of Windows: `/mnt/c/x` for `C:/x`.
+pub fn in_machine(path: &str) -> String {
+    if !drive(path) {
+        return path.to_owned();
+    }
+    format!("/mnt/{}{}", path[..1].to_ascii_lowercase(), path[2..].replace('\\', "/"))
+}
+
 /// A name as it is, and one that is only a long number by its beginning.
 pub fn short_id(name: &str) -> &str {
     if name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()) { &name[..12] } else { name }
@@ -220,5 +243,15 @@ mod tests {
         let day = |d| jiff::civil::date(2026, 12, d);
         assert_eq!(clock(1798167324042, &zone, day(25)), "02:55:24.042");
         assert_eq!(clock(1798167324000, &zone, day(28)), "2026-12-25 02:55:24.000");
+    }
+
+    #[test]
+    fn paths_of_windows_are_read_like_any_other() {
+        assert_eq!(slashes(r"C:\Users\me\shop"), "C:/Users/me/shop");
+        // On Linux it may be part of a name.
+        assert_eq!(slashes(r"/home/me/a\b"), r"/home/me/a\b");
+        assert!(absolute("/x") && absolute("c:/x") && !absolute("x/y") && !absolute("c:x") && !absolute("~/x"));
+        assert_eq!(in_machine("C:/Users/me"), "/mnt/c/Users/me");
+        assert_eq!(in_machine("/home/me"), "/home/me");
     }
 }

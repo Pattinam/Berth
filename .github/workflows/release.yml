@@ -26,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
   mac:
     uses: ./.github/workflows/mac.yml
-  # On its own, so that the packages do not wait for a Mac.
+  # On their own, so that the packages do not wait for a Mac or for Windows.
   dmg:
     needs: [packages, mac]
     runs-on: ubuntu-24.04
@@ -38,5 +38,20 @@ jobs:
         with:
           subject-path: "*.dmg"
       - run: gh release upload "$GITHUB_REF_NAME" *.dmg -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+  windows:
+    uses: ./.github/workflows/windows.yml
+  installer:
+    needs: [packages, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Berth for Windows
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "*-setup.exe"
+      - run: gh release upload "$GITHUB_REF_NAME" *-setup.exe -R "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

@@ -4,10 +4,6 @@
 
 use std::{
     io::{BufRead, BufReader, Read},
-    os::{
-        fd::AsRawFd,
-        unix::{fs::DirBuilderExt, net::UnixStream},
-    },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -22,7 +18,11 @@ use std::{
 #[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 
-use crate::podman::{self, API, Container, Room, Said, Sample, http};
+use crate::{
+    podman::{self, API, Container, Room, Said, Sample, http},
+    wire::{self, Ears, Hold},
+    words::slashes,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -121,7 +121,12 @@ impl Drop for Machine {
         }
         if let Some((pid, socket)) = now.tunnel.take() {
             // Our own child, not yet waited for: the number is still its.
-            unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(pid as i32, libc::SIGTERM)
+            };
+            #[cfg(windows)]
+            let _ = pid;
             let _ = std::fs::remove_file(socket);
         }
         self.0.changed.notify_all();
@@ -170,13 +175,13 @@ fn watch(s: &Shared) {
 
 /// One link, from the first word to the last.
 fn once(s: &Shared, there: &mut Option<There>, tries: &mut u32) -> std::io::Result<()> {
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     let _rooms;
     let (socket, home, _tunnel) = match &s.place {
         Place::Here => {
-            #[cfg(target_os = "macos")]
+            #[cfg(not(target_os = "linux"))]
             let socket = {
-                let vm = crate::mac::machine()?;
+                let vm = crate::vm::machine()?;
                 _rooms = vm.rooms(ROOMS, s.tell.clone())?;
                 vm.socket
             };
@@ -190,7 +195,7 @@ fn once(s: &Shared, there: &mut Option<There>, tries: &mut u32) -> std::io::Resu
                     "Podman's socket is off. Turn it on with: systemctl --user enable --now podman.socket",
                 )
             })?;
-            (socket, std::env::var("HOME").unwrap_or_default(), None)
+            (socket, std::env::home_dir().map_or_else(String::new, |h| slashes(&h.to_string_lossy())), None)
         }
         Place::Ssh(host) => {
             let t = match there {
@@ -301,6 +306,9 @@ fn own_room() -> Option<Room> {
     podman::room(&std::fs::read_to_string("/proc/meminfo").ok()?, n)
 }
 
+/// Why there is no link to another computer.
+pub const NOT_FROM_WINDOWS: &str = "Berth can not reach other computers from Windows yet";
+
 /// What has to be known of the other computer before its socket can be asked for.
 #[derive(Clone, Debug, PartialEq)]
 struct There {
@@ -310,7 +318,7 @@ struct There {
 }
 
 pub fn ssh() -> Command {
-    let mut c = Command::new("ssh");
+    let mut c = crate::away::program("ssh");
     c.args([
         "-o",
         "BatchMode=yes",
@@ -327,6 +335,11 @@ pub fn ssh() -> Command {
 
 impl There {
     fn ask(host: &str) -> std::io::Result<There> {
+        // The SSH that Windows comes with can not bring a socket here. A port in its place would be open to every
+        // program, and to web pages too.
+        if cfg!(windows) {
+            return Err(std::io::Error::other(NOT_FROM_WINDOWS));
+        }
         // `--`: a name from the settings is never read as an option.
         let out = ssh().args(["--", host, "id -u; nproc; echo \"$HOME\""]).stdin(Stdio::null()).output()?;
         if !out.status.success() {
@@ -374,7 +387,7 @@ impl Tunnel {
     fn open(s: &Shared, host: &str, there: &There) -> std::io::Result<Tunnel> {
         let run = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
         let dir = run.join("berth");
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+        crate::prefs::private_folder(&dir)?;
         static NTH: AtomicU32 = AtomicU32::new(0);
         let nth = NTH.fetch_add(1, Ordering::Relaxed);
         if nth == 0 {
@@ -425,6 +438,12 @@ impl Tunnel {
     }
 }
 
+#[cfg(windows)]
+fn gone(_: i32) -> bool {
+    false
+}
+
+#[cfg(unix)]
 fn gone(pid: i32) -> bool {
     // SAFETY: the signal 0 only asks whether there is somebody.
     let there = unsafe { libc::kill(pid, 0) } == 0;
@@ -470,10 +489,10 @@ impl Drop for Tunnel {
     }
 }
 
-/// The logs of some containers, as they are written. One thread reads them all, and it ends when this is dropped:
-/// it sees that the other end of this is gone.
+/// The logs of some containers, as they are written. One thread reads them all, and it ends when this is
+/// dropped.
 pub struct Logs {
-    _end: Option<UnixStream>,
+    _hold: Option<Hold>,
 }
 
 impl Logs {
@@ -506,13 +525,13 @@ impl Logs {
 
     fn read(socket: &Path, asks: Vec<Ask>, tell: impl Fn(usize, Said) + Send + 'static) -> Logs {
         if asks.is_empty() {
-            return Logs { _end: None };
+            return Logs { _hold: None };
         }
-        let Ok((ours, theirs)) = UnixStream::pair() else { return Logs { _end: None } };
+        let Ok((hold, ears)) = wire::ears() else { return Logs { _hold: None } };
         let socket = socket.to_owned();
-        let work = move || listen(&socket, asks, &theirs, &tell);
+        let work = move || listen(&socket, asks, &ears, &tell);
         let _ = thread::Builder::new().name("berth-logs".into()).stack_size(256 * 1024).spawn(work);
-        Logs { _end: Some(ours) }
+        Logs { _hold: Some(hold) }
     }
 }
 
@@ -528,9 +547,9 @@ struct Ask {
 
 impl Ask {
     /// Asks, and if that is not possible the next question, if there is one.
-    fn begin(mut self, socket: &Path, tell: &impl Fn(usize, Said)) -> Option<Log> {
+    fn begin(mut self, socket: &Path, ears: &Ears, tell: &impl Fn(usize, Said)) -> Option<Log> {
         loop {
-            match http::ask(socket, &self.path, None).and_then(http::Asked::piecemeal) {
+            match http::ask(socket, &self.path, None).and_then(|a| a.piecemeal(ears)) {
                 Ok(from) => return Some(Log { ask: self, from, cutter: podman::Cutter::default() }),
                 Err(why) => self = self.refused(why, tell)?,
             }
@@ -563,25 +582,14 @@ struct Log {
     cutter: podman::Cutter,
 }
 
-/// Reads all of them as they come, until each has ended or nobody holds the other end of `over`.
-fn listen(socket: &Path, asks: Vec<Ask>, over: &UnixStream, tell: &impl Fn(usize, Said)) {
-    let mut all: Vec<Log> = asks.into_iter().filter_map(|a| a.begin(socket, tell)).collect();
+/// Reads all of them as they come, until each has ended or nobody wants them any more.
+fn listen(socket: &Path, asks: Vec<Ask>, ears: &Ears, tell: &impl Fn(usize, Said)) {
+    let mut all: Vec<Log> = asks.into_iter().filter_map(|a| a.begin(socket, ears, tell)).collect();
     let mut new = Vec::new();
     while !all.is_empty() {
-        let fds = std::iter::once(over.as_raw_fd()).chain(all.iter().map(|l| l.from.as_raw_fd()));
-        let mut fds: Vec<_> = fds.map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
-        // SAFETY: the list is as long as it says, and what it names is open as long as `over` and `all` are.
-        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
-            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            return;
-        }
-        if fds[0].revents != 0 {
-            return;
-        }
+        let Some(ready) = ears.wait(all.iter().map(|l| l.from.wire())) else { return };
         // From the end, so that one that goes leaves the places of those before it.
-        for i in (0..all.len()).rev().filter(|i| fds[i + 1].revents != 0) {
+        for i in (0..all.len()).rev().filter(|i| ready[*i]) {
             let log = &mut all[i];
             let who = log.ask.who;
             let mut line = |said| tell(who, said);
@@ -594,7 +602,7 @@ fn listen(socket: &Path, asks: Vec<Ask>, over: &UnixStream, tell: &impl Fn(usize
             let Log { ask, from, cutter } = all.remove(i);
             match more {
                 Err(why) if !from.accepted() => {
-                    all.extend(ask.refused(why, tell).and_then(|a| a.begin(socket, tell)));
+                    all.extend(ask.refused(why, tell).and_then(|a| a.begin(socket, ears, tell)));
                 }
                 // That a log ends before its time is no error: the container may be gone.
                 _ => {
@@ -627,18 +635,22 @@ mod tests {
 
     #[test]
     fn one_thread_reads_every_log_and_goes_with_them() {
-        use std::{io::Write, os::unix::net::UnixListener, time::Instant};
+        use std::{io::Write, time::Instant};
         let dir = std::env::temp_dir().join(format!("berth-logs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("podman.sock");
-        let podman = UnixListener::bind(&socket).unwrap();
+        let podman = wire::Listener::bind(&socket).unwrap();
         // It follows every log but that of `c1`, and knows no `c2`.
         let answers = thread::spawn(move || {
             let mut followed = Vec::new();
             for _ in 0..42 {
-                let (mut to, _) = podman.accept().unwrap();
+                let mut to = podman.accept().unwrap();
                 let mut asked = String::new();
-                BufReader::new(&to).read_line(&mut asked).unwrap();
+                let mut question = BufReader::new(&mut to);
+                // All of it: who hangs up on a half one is no Podman.
+                while !asked.ends_with("\r\n\r\n") {
+                    question.read_line(&mut asked).unwrap();
+                }
                 let no = |why: &str| format!("HTTP/1.1 500 No\r\nContent-Length: {}\r\n\r\n{why}", why.len());
                 let yes = "HTTP/1.1 200 OK\r\n\r\n2026-12-25T02:55:25Z ready\n";
                 let follows = asked.contains("follow=true");
@@ -677,7 +689,7 @@ mod tests {
         let begun = Instant::now();
         assert_eq!(from.recv_timeout(Duration::from_secs(5)), Err(mpsc::RecvTimeoutError::Disconnected));
         assert!(begun.elapsed() < Duration::from_secs(1));
-        followed[7].set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        followed[7].set_patience(Some(Duration::from_secs(5))).unwrap();
         let mut rest = Vec::new();
         // What is left of the question, and then the end.
         let _ = followed[7].read_to_end(&mut rest);

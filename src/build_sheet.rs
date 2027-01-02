@@ -190,8 +190,10 @@ impl Berth {
             return;
         };
         let folder = self.sites[i].whole(folder.trim());
-        if !folder.starts_with('/') {
-            b.trouble = Some("The folder begins with / or ~".into());
+        if !crate::words::absolute(&folder) {
+            b.trouble = Some(
+                if cfg!(windows) { "The folder begins with C:/ or ~" } else { "The folder begins with / or ~" }.into(),
+            );
             return;
         }
         let plan = Plan { file: b.recipe.path.clone(), folder, image };

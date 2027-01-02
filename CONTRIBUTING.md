@@ -9,6 +9,7 @@ Thank you for looking. Read `DESIGN.md` first: it is short, and holds the decisi
 | `podman/` | asks Podman over its socket, tells it what to do, and reads the answers |
 | `projects.rs` | which container belongs to which project |
 | `machine.rs` | one computer: its socket or SSH tunnel, and the threads that listen. It tells `News` |
+| `wire.rs` | the connection to Podman: a Unix socket, or a named pipe on Windows |
 | `app.rs` | what Berth knows, and what each key and each piece of news does |
 | `act.rs` | starts, stops and deletes containers, in the order they need each other |
 | `stores.rs` | reads images and volumes, deletes them, saves copies |
@@ -20,7 +21,9 @@ Thank you for looking. Read `DESIGN.md` first: it is short, and holds the decisi
 | `logs.rs` | the lines, their scroll bar, and the logs in full size |
 | `own.rs` | what Berth itself uses, read from `/proc/self`, and how quickly it answers |
 | `home.rs` `tray.rs` `single.rs` | the window coming and going, the icon in the tray, and only one Berth at a time |
-| `mac.rs` | what is different on a Mac: Podman's machine, the menu, the terminals |
+| `vm.rs` | the machine that Podman runs in, on a Mac and on Windows |
+| `mac.rs` | what is different on a Mac: the menu, the terminals |
+| `win.rs` | what is different on Windows: the icon in the tray, what Berth itself uses |
 | `deck.rs` | how boxes are laid out and drawn |
 | `motion.rs` `theme.rs` `chrome.rs` | movement, colors and letters, the window's frame |
 | `demo.rs` | two invented computers, for `--demo`, the tests and the pictures |
@@ -55,8 +58,11 @@ What has to do with systemd, or goes through SSH, is tried on a computer of its 
     tools/test-computer.sh tools/desktop.sh --computer attic --press 'key:m wait:2 key:l key:s wait:3' \
         /tmp/berth.png target/release/berth
 
-Nobody here has a Mac. GitHub's run the tests with each change, and the Action `mac`, started by hand, makes a `.dmg` to
-try.
+Nobody here has a Mac or Windows. GitHub's run the tests with each change, and the Actions `mac` and `windows`, started by
+hand, make a `.dmg` and an installer to try. The code for Windows can be checked on Linux, with `llvm-rc` in the `PATH`:
+
+    rustup target add x86_64-pc-windows-msvc
+    cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings
 
 ## Rules that are easy to miss
 
