@@ -1,9 +1,9 @@
 //! The icon in the desktop's tray.
 
-use std::{cell::Cell, sync::mpsc, thread};
+use std::{cell::Cell, thread};
 
-use async_channel::Sender;
-use ksni::{Category, Icon, MenuItem, ToolTip, Tray, blocking::TrayMethods as _, menu::StandardItem};
+use async_channel::{Receiver, Sender};
+use ksni::{Category, Icon, MenuItem, ToolTip, Tray, TrayMethods as _, menu::StandardItem};
 
 use crate::home::Asked;
 
@@ -126,10 +126,17 @@ impl Tray for Item {
 
 /// Puts the icon up. What is sent replaces its lines, and it goes when the sender does. All of it happens on a
 /// thread of its own, for the window must never wait for D-Bus.
-pub fn put_up(id: String, lines: Vec<String>, to: Sender<Asked>) -> mpsc::Sender<Vec<String>> {
-    let (tell, told) = mpsc::channel();
+pub fn put_up(id: String, lines: Vec<String>, to: Sender<Asked>) -> Sender<Vec<String>> {
+    let (tell, told) = async_channel::unbounded();
     let item = Item { id, lines, to: to.clone(), told: Cell::new(false) };
-    let started = thread::Builder::new().name("berth-tray".into()).spawn(move || stand(item, told));
+    let work = move || {
+        // All there is to the icon happens on this one thread: ksni's own way would start another.
+        match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(here) => here.block_on(stand(item, told)),
+            Err(_) => item.panel(false),
+        }
+    };
+    let started = thread::Builder::new().name("berth-tray".into()).spawn(work);
     if let Err(e) = started {
         eprintln!("Berth could not put its icon into the tray: {e}");
         let _ = to.try_send(Asked::Panel(false));
@@ -138,10 +145,10 @@ pub fn put_up(id: String, lines: Vec<String>, to: Sender<Asked>) -> mpsc::Sender
 }
 
 /// The icon, as long as somebody may send new lines.
-fn stand(item: Item, lines: mpsc::Receiver<Vec<String>>) {
+async fn stand(item: Item, lines: Receiver<Vec<String>>) {
     let to = item.to.clone();
     // berth may start before the panel does: then the icon waits for it.
-    let handle = match item.assume_sni_available(true).spawn() {
+    let handle = match item.assume_sni_available(true).spawn().await {
         Ok(handle) => handle,
         Err(e) => {
             eprintln!("Berth could not put its icon into the tray: {e}");
@@ -151,15 +158,16 @@ fn stand(item: Item, lines: mpsc::Receiver<Vec<String>>) {
     };
     // ksni says only when a panel is missing or changes. If it has said nothing, there is one. It cannot say
     // anything while this runs, so the last word is always the true one.
-    handle.update(|item| {
+    let first = handle.update(|item| {
         if !item.told.get() {
             item.panel(true);
         }
     });
-    for new in lines {
-        handle.update(|item| item.lines = new);
+    first.await;
+    while let Ok(new) = lines.recv().await {
+        handle.update(|item| item.lines = new).await;
     }
-    handle.shutdown().wait();
+    handle.shutdown().await;
 }
 
 #[cfg(test)]

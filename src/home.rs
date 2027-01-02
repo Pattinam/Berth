@@ -4,10 +4,7 @@
 //! berth knows stays: `Berth`, its links to the computers, and what it is doing. Asked for, it
 //! gets a new window.
 
-use std::{
-    sync::mpsc,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use gpui_kit::{
@@ -41,7 +38,7 @@ pub struct Home {
     /// A window is on its way.
     opening: bool,
     /// The tray's icon, as long as it is wanted.
-    tray: Option<mpsc::Sender<Vec<String>>>,
+    tray: Option<Sender<Vec<String>>>,
     lines: Vec<String>,
     /// Something shows it.
     panel: bool,
@@ -299,7 +296,7 @@ pub fn tell(lines: Vec<String>, cx: &mut App) {
     let home = cx.global_mut::<Home>();
     if home.lines != lines {
         if let Some(tray) = &home.tray {
-            let _ = tray.send(lines.clone());
+            let _ = tray.try_send(lines.clone());
         }
         home.lines = lines;
     }

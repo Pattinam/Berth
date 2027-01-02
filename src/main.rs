@@ -67,7 +67,11 @@ fn main() {
     // `BERTH_TIMES=1 berth` tells how long it took to be there.
     let times = std::env::var_os("BERTH_TIMES").is_some();
     // It goes on without a window when it is in the tray.
-    let program = gpui_kit::application().with_assets(theme::Assets).with_quit_mode(QuitMode::Explicit);
+    #[cfg(target_os = "linux")]
+    let program = own::with_few_workers(gpui_kit::application);
+    #[cfg(not(target_os = "linux"))]
+    let program = gpui_kit::application();
+    let program = program.with_assets(theme::Assets).with_quit_mode(QuitMode::Explicit);
     // A click on it in the Dock.
     #[cfg(target_os = "macos")]
     program.on_reopen(|cx| home::show(None, cx));

@@ -5,7 +5,7 @@ mod more;
 
 pub use more::*;
 
-use std::{collections::HashMap, io::Read, path::Path};
+use std::{collections::HashMap, path::Path};
 
 use serde::Deserialize;
 
@@ -312,70 +312,66 @@ pub struct Said {
     pub text: String,
 }
 
-/// Cuts a log's stream into lines. Podman puts eight bytes before each piece (which output, and
+/// Cuts a log's stream into lines, as it comes. Podman puts eight bytes before each piece (which output, and
 /// how long), except for a container with a terminal, whose output comes bare.
-pub fn read_log(from: &mut impl Read, mut line: impl FnMut(Said) -> bool) -> std::io::Result<()> {
-    let mut from = std::io::BufReader::with_capacity(32 * 1024, from);
-    let mut head = [0u8; 8];
-    let mut bare: Option<bool> = None;
-    // The two outputs are told apart, so that halves of their lines do not mix.
-    let mut rest: [Vec<u8>; 2] = Default::default();
-    let mut piece = Vec::new();
-    loop {
-        let which = if bare == Some(true) {
-            use std::io::BufRead as _;
-            piece.clear();
-            if from.read_until(b'\n', &mut piece)? == 0 {
-                break;
-            }
-            0
-        } else {
-            let mut got = 0;
-            while got < 8 {
-                match from.read(&mut head[got..])? {
-                    0 => break,
-                    n => got += n,
-                }
-            }
-            if got == 0 {
-                break;
-            }
-            let framed = got == 8 && head[0] <= 2 && head[1..4] == [0, 0, 0];
-            if !framed {
-                if bare == Some(false) {
+#[derive(Default)]
+pub struct Cutter {
+    /// A piece that is not whole yet.
+    raw: Vec<u8>,
+    bare: Option<bool>,
+    /// The two outputs are told apart, so that halves of their lines do not mix.
+    rest: [Vec<u8>; 2],
+}
+
+impl Cutter {
+    pub fn take(&mut self, new: &[u8], line: &mut impl FnMut(Said)) -> std::io::Result<()> {
+        self.raw.extend_from_slice(new);
+        let mut at = 0;
+        while self.bare != Some(true) {
+            let Some((head, more)) = self.raw[at..].split_first_chunk::<8>() else { break };
+            if head[0] > 2 || head[1..4] != [0, 0, 0] {
+                if self.bare == Some(false) {
                     return Err(std::io::ErrorKind::InvalidData.into());
                 }
-                bare = Some(true);
-                rest[0].extend_from_slice(&head[..got]);
-                continue;
+                self.bare = Some(true);
+                break;
             }
-            bare = Some(false);
-            let len = u32::from_be_bytes([head[4], head[5], head[6], head[7]]) as u64;
-            piece.clear();
-            if (&mut from).take(len).read_to_end(&mut piece)? < len as usize {
-                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            self.bare = Some(false);
+            let len = u32::from_be_bytes([head[4], head[5], head[6], head[7]]) as usize;
+            let Some(piece) = more.get(..len) else { break };
+            let rest = &mut self.rest[usize::from(head[0] == 2)];
+            rest.extend_from_slice(piece);
+            // A piece ends a line whether or not it says so: Podman frames by the line.
+            if !rest.ends_with(b"\n") {
+                rest.push(b'\n');
             }
-            usize::from(head[0] == 2)
-        };
-        let rest = &mut rest[which];
-        rest.extend_from_slice(&piece);
-        // A piece ends a line whether or not it says so: Podman frames by the line.
-        if bare == Some(false) && !rest.ends_with(b"\n") {
-            rest.push(b'\n');
+            lines(rest, line);
+            at += 8 + len;
         }
-        while let Some(end) = rest.iter().position(|b| *b == b'\n') {
-            let whole: Vec<u8> = rest.drain(..=end).collect();
-            if let Some(said) = said(&whole)
-                && !line(said)
-            {
-                return Ok(());
-            }
+        self.raw.drain(..at);
+        if self.bare == Some(true) {
+            self.rest[0].append(&mut self.raw);
+            lines(&mut self.rest[0], line);
+        }
+        Ok(())
+    }
+
+    /// Nothing more comes: a terminal's last line may have no end.
+    pub fn end(mut self, line: &mut impl FnMut(Said)) {
+        if self.bare != Some(false) {
+            self.rest[0].append(&mut self.raw);
+        }
+        if let Some(said) = said(&self.rest[0]) {
+            line(said);
         }
     }
-    if let Some(said) = said(&rest[0]) {
-        line(said);
-    }
-    Ok(())
+}
+
+/// Takes the whole lines out of `rest`.
+fn lines(rest: &mut Vec<u8>, line: &mut impl FnMut(Said)) {
+    let Some(end) = rest.iter().rposition(|b| *b == b'\n') else { return };
+    rest[..end].split(|b| *b == b'\n').filter_map(said).for_each(line);
+    rest.drain(..=end);
 }
 
 fn said(line: &[u8]) -> Option<Said> {
@@ -469,13 +465,19 @@ mod tests {
             .collect()
     }
 
+    /// The lines of a log: the same, whether it comes at once or in crumbs.
     fn lines(bytes: &[u8]) -> Vec<(i64, String)> {
-        let mut out = Vec::new();
-        read_log(&mut &bytes[..], |s| {
-            out.push((s.at, s.text));
-            true
-        })
-        .unwrap();
+        let cut = |size: usize| {
+            let (mut out, mut cutter) = (Vec::new(), Cutter::default());
+            let mut line = |s: Said| out.push((s.at, s.text));
+            for part in bytes.chunks(size) {
+                cutter.take(part, &mut line).unwrap();
+            }
+            cutter.end(&mut line);
+            out
+        };
+        let out = cut(usize::MAX);
+        assert_eq!(out, cut(3));
         out
     }
 

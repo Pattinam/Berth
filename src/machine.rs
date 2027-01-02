@@ -1,10 +1,13 @@
 //! A computer with Podman on it: this one by its socket, another by the same socket through SSH.
 //!
-//! Every wait happens on a thread of its own, and the window only hears of what has changed.
+//! Every wait happens on another thread than the window's, which only hears of what has changed.
 
 use std::{
     io::{BufRead, BufReader, Read},
-    os::unix::fs::DirBuilderExt,
+    os::{
+        fd::AsRawFd,
+        unix::{fs::DirBuilderExt, net::UnixStream},
+    },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -467,98 +470,138 @@ impl Drop for Tunnel {
     }
 }
 
-/// The logs of some containers, as they are written. They end when this is dropped.
-pub struct Logs(Arc<Mutex<Closers>>);
-
-#[derive(Default)]
-struct Closers {
-    over: bool,
-    all: Vec<http::Closer>,
+/// The logs of some containers, as they are written. One thread reads them all, and it ends when this is dropped:
+/// it sees that the other end of this is gone.
+pub struct Logs {
+    _end: Option<UnixStream>,
 }
 
 impl Logs {
     /// `tell` gets the place of the container in `ids` and one line of it.
-    pub fn follow(
-        socket: &Path,
-        ids: &[String],
-        last: u32,
-        tell: impl Fn(usize, Said) + Send + Sync + 'static,
-    ) -> Logs {
-        let closers = Arc::new(Mutex::new(Closers::default()));
-        let tell = Arc::new(tell);
-        for (i, id) in ids.iter().enumerate() {
-            // One that has no container, whose place in the list is kept.
-            if id.is_empty() {
-                continue;
-            }
-            let (id, socket, closers, tell) = (id.clone(), socket.to_owned(), closers.clone(), tell.clone());
-            let read = move || {
-                let line = |said| tell(i, said);
-                let ask = |follow: bool| {
-                    let path = format!(
-                        "{API}/containers/{id}/logs?follow={follow}&stdout=true&stderr=true&timestamps=true&tail={last}"
-                    );
-                    read_one(&socket, &path, &closers, &line)
-                };
-                // Podman can not follow every kind of log. What was written until now it has all the same.
-                let Err(why) = ask(true) else { return };
-                let more = match ask(false) {
-                    Ok(()) => "Berth shows no new lines here: ",
-                    Err(_) => "Berth can not read this log: ",
-                };
-                let gone = why.to_string().contains("no such container");
-                if !gone && !lock(&closers).over {
-                    let at = jiff::Timestamp::now().as_millisecond();
-                    line(Said { at, text: format!("{more}{}", crate::act::plainly(&why.to_string())) });
-                }
-            };
-            let _ = thread::Builder::new().name("berth-log".into()).stack_size(256 * 1024).spawn(read);
-        }
-        Logs(closers)
+    pub fn follow(socket: &Path, ids: &[String], last: u32, tell: impl Fn(usize, Said) + Send + 'static) -> Logs {
+        let path = |id: &String, follow: bool| {
+            format!("{API}/containers/{id}/logs?follow={follow}&stdout=true&stderr=true&timestamps=true&tail={last}")
+        };
+        let asks = ids.iter().enumerate();
+        // One that has no container has its place in the list all the same.
+        let asks = asks.filter(|(_, id)| !id.is_empty()).map(|(who, id)| Ask {
+            who,
+            path: path(id, true),
+            // Podman can not follow every kind of log. What was written until now it has all the same.
+            or: Some(path(id, false)),
+            why: None,
+        });
+        Logs::read(socket, asks.collect(), tell)
     }
-}
 
-/// Reads one log to its end. An error is Podman's no: that a log ends before its time is none.
-fn read_one(socket: &Path, path: &str, closers: &Mutex<Closers>, tell: &impl Fn(Said)) -> std::io::Result<()> {
-    let asked = http::ask(socket, path, None)?;
-    {
-        let mut c = lock(closers);
-        if c.over {
-            return Ok(());
-        }
-        c.all.push(asked.closer()?);
-    }
-    let mut answer = asked.answer()?;
-    let _ = podman::read_log(&mut answer, |said| {
-        tell(said);
-        true
-    });
-    Ok(())
-}
-
-impl Logs {
     /// What one container wrote between two moments, in milliseconds since 1970.
     pub fn between(socket: &Path, id: &str, from: i64, to: i64, tell: impl Fn(Said) + Send + 'static) -> Logs {
-        let closers = Arc::new(Mutex::new(Closers::default()));
         // Podman goes by whole seconds.
         let (since, until) = (from.div_euclid(1000), to.div_euclid(1000) + 1);
         let path = format!(
             "{API}/containers/{id}/logs?stdout=true&stderr=true&timestamps=true&since={since}&until={until}&tail=5000"
         );
-        let (socket, all) = (socket.to_owned(), closers.clone());
-        let _ = thread::Builder::new().name("berth-log".into()).stack_size(256 * 1024).spawn(move || {
-            let _ = read_one(&socket, &path, &all, &tell);
-        });
-        Logs(closers)
+        Logs::read(socket, vec![Ask { who: 0, path, or: None, why: None }], move |_, said| tell(said))
+    }
+
+    fn read(socket: &Path, asks: Vec<Ask>, tell: impl Fn(usize, Said) + Send + 'static) -> Logs {
+        if asks.is_empty() {
+            return Logs { _end: None };
+        }
+        let Ok((ours, theirs)) = UnixStream::pair() else { return Logs { _end: None } };
+        let socket = socket.to_owned();
+        let work = move || listen(&socket, asks, &theirs, &tell);
+        let _ = thread::Builder::new().name("berth-logs".into()).stack_size(256 * 1024).spawn(work);
+        Logs { _end: Some(ours) }
     }
 }
 
-impl Drop for Logs {
-    fn drop(&mut self) {
-        let mut c = lock(&self.0);
-        c.over = true;
-        for one in c.all.drain(..) {
-            one.close();
+/// A question for a log.
+struct Ask {
+    who: usize,
+    path: String,
+    /// What to ask when Podman says no.
+    or: Option<String>,
+    /// Podman's no to the question before this one.
+    why: Option<std::io::Error>,
+}
+
+impl Ask {
+    /// Asks, and if that is not possible the next question, if there is one.
+    fn begin(mut self, socket: &Path, tell: &impl Fn(usize, Said)) -> Option<Log> {
+        loop {
+            match http::ask(socket, &self.path, None).and_then(http::Asked::piecemeal) {
+                Ok(from) => return Some(Log { ask: self, from, cutter: podman::Cutter::default() }),
+                Err(why) => self = self.refused(why, tell)?,
+            }
+        }
+    }
+
+    /// What to ask after a no.
+    fn refused(self, why: std::io::Error, tell: &impl Fn(usize, Said)) -> Option<Ask> {
+        if let Some(path) = self.or {
+            return Some(Ask { who: self.who, path, or: None, why: Some(why) });
+        }
+        self.explain("Berth can not read this log: ", tell);
+        None
+    }
+
+    /// Says among the lines why there are no more.
+    fn explain(&self, what: &str, tell: &impl Fn(usize, Said)) {
+        let Some(why) = self.why.as_ref().map(ToString::to_string) else { return };
+        if !why.contains("no such container") {
+            let at = jiff::Timestamp::now().as_millisecond();
+            tell(self.who, Said { at, text: format!("{what}{}", crate::act::plainly(&why)) });
+        }
+    }
+}
+
+/// A log that is being read.
+struct Log {
+    ask: Ask,
+    from: http::Pieces,
+    cutter: podman::Cutter,
+}
+
+/// Reads all of them as they come, until each has ended or nobody holds the other end of `over`.
+fn listen(socket: &Path, asks: Vec<Ask>, over: &UnixStream, tell: &impl Fn(usize, Said)) {
+    let mut all: Vec<Log> = asks.into_iter().filter_map(|a| a.begin(socket, tell)).collect();
+    let mut new = Vec::new();
+    while !all.is_empty() {
+        let fds = std::iter::once(over.as_raw_fd()).chain(all.iter().map(|l| l.from.as_raw_fd()));
+        let mut fds: Vec<_> = fds.map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+        // SAFETY: the list is as long as it says, and what it names is open as long as `over` and `all` are.
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return;
+        }
+        if fds[0].revents != 0 {
+            return;
+        }
+        // From the end, so that one that goes leaves the places of those before it.
+        for i in (0..all.len()).rev().filter(|i| fds[i + 1].revents != 0) {
+            let log = &mut all[i];
+            let who = log.ask.who;
+            let mut line = |said| tell(who, said);
+            new.clear();
+            let more = log.from.more(&mut new);
+            let more = log.cutter.take(&new, &mut line).and(more);
+            if matches!(more, Ok(true)) {
+                continue;
+            }
+            let Log { ask, from, cutter } = all.remove(i);
+            match more {
+                Err(why) if !from.accepted() => {
+                    all.extend(ask.refused(why, tell).and_then(|a| a.begin(socket, tell)));
+                }
+                // That a log ends before its time is no error: the container may be gone.
+                _ => {
+                    cutter.end(&mut line);
+                    ask.explain("Berth shows no new lines here: ", tell);
+                }
+            }
         }
     }
 }
@@ -580,6 +623,66 @@ mod tests {
         assert!(all[0].1.starts_with("Berth shows no new lines here: ") && all[0].1.contains("journal"), "{all:?}");
         assert_eq!(all[1..], [(0, "kiln is ready".into()), (1, "fan is ready".into())]);
         drop(logs);
+    }
+
+    #[test]
+    fn one_thread_reads_every_log_and_goes_with_them() {
+        use std::{io::Write, os::unix::net::UnixListener, time::Instant};
+        let dir = std::env::temp_dir().join(format!("berth-logs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("podman.sock");
+        let podman = UnixListener::bind(&socket).unwrap();
+        // It follows every log but that of `c1`, and knows no `c2`.
+        let answers = thread::spawn(move || {
+            let mut followed = Vec::new();
+            for _ in 0..42 {
+                let (mut to, _) = podman.accept().unwrap();
+                let mut asked = String::new();
+                BufReader::new(&to).read_line(&mut asked).unwrap();
+                let no = |why: &str| format!("HTTP/1.1 500 No\r\nContent-Length: {}\r\n\r\n{why}", why.len());
+                let yes = "HTTP/1.1 200 OK\r\n\r\n2026-12-25T02:55:25Z ready\n";
+                let follows = asked.contains("follow=true");
+                let answer = match () {
+                    _ if asked.contains("/c2/") => no(r#"{"message":"no such container"}"#),
+                    _ if asked.contains("/c1/") && follows => no(r#"{"message":"not this kind"}"#),
+                    _ => yes.to_owned(),
+                };
+                to.write_all(answer.as_bytes()).unwrap();
+                if follows && answer == yes {
+                    followed.push(to);
+                }
+            }
+            followed
+        });
+        // One has no container.
+        let ids: Vec<String> = (0..41).map(|i| if i == 3 { String::new() } else { format!("c{i}") }).collect();
+        let (to, from) = mpsc::channel();
+        let logs = Logs::follow(&socket, &ids, 5, move |i, said| {
+            to.send((i, said.text, thread::current().id())).unwrap();
+        });
+        // 38 that are followed, and the old line of `c1` with the word on why there are no more.
+        let mut all: Vec<_> = (0..40).map(|_| from.recv_timeout(Duration::from_secs(5)).unwrap()).collect();
+        assert!(all.iter().all(|a| a.2 == all[0].2), "more than one thread");
+        all.sort_by_key(|a| a.0);
+        assert_eq!((all[1].0, all[1].1.as_str()), (1, "ready"));
+        assert!(all[2].0 == 1 && all[2].1.starts_with("Berth shows no new lines here: "), "{all:?}");
+        assert_eq!(all.iter().filter(|a| a.1 == "ready").count(), 39);
+
+        let mut followed = answers.join().unwrap();
+        assert_eq!(followed.len(), 38);
+        followed[7].write_all(b"2026-12-25T02:55:26Z more\n").unwrap();
+        assert_eq!(from.recv_timeout(Duration::from_secs(5)).unwrap().1, "more");
+        drop(logs);
+        // It goes at once, and its connections with it.
+        let begun = Instant::now();
+        assert_eq!(from.recv_timeout(Duration::from_secs(5)), Err(mpsc::RecvTimeoutError::Disconnected));
+        assert!(begun.elapsed() < Duration::from_secs(1));
+        followed[7].set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut rest = Vec::new();
+        // What is left of the question, and then the end.
+        let _ = followed[7].read_to_end(&mut rest);
+        assert!(followed[7].write_all(b"x").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

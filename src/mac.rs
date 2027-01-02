@@ -10,10 +10,7 @@ use std::{
     os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{
-        atomic::{AtomicU32, Ordering},
-        mpsc,
-    },
+    sync::atomic::{AtomicU32, Ordering},
     time::Duration,
 };
 
@@ -65,9 +62,9 @@ pub fn menu(cx: &mut App) {
 }
 
 /// The Dock is always there, and shows Berth as long as it runs.
-pub fn put_up(_: String, _: Vec<String>, to: Sender<Asked>) -> mpsc::Sender<Vec<String>> {
+pub fn put_up(_: String, _: Vec<String>, to: Sender<Asked>) -> Sender<Vec<String>> {
     let _ = to.try_send(Asked::Panel(true));
-    mpsc::channel().0
+    async_channel::unbounded().0
 }
 
 // ---- Podman's machine ----------------------------------------------------------------------------

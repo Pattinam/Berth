@@ -301,6 +301,31 @@ impl Own {
     }
 }
 
+/// GPUI starts a thread for each processor it may use, and Berth has next to nothing for them: whatever waits has
+/// a thread of its own. So while `begin` starts GPUI, two processors are all there are. Afterwards every thread may
+/// use all of them again.
+#[cfg(target_os = "linux")]
+pub fn with_few_workers<T>(begin: impl FnOnce() -> T) -> T {
+    const SIZE: usize = size_of::<libc::cpu_set_t>();
+    // SAFETY: a set is plain bits, none of them set, and the calls get its true size. 0 is this thread.
+    let (mut all, mut few): (libc::cpu_set_t, libc::cpu_set_t) = unsafe { std::mem::zeroed() };
+    if unsafe { libc::sched_getaffinity(0, SIZE, &mut all) } != 0 {
+        return begin();
+    }
+    let ours = (0..libc::CPU_SETSIZE as usize).filter(|i| unsafe { libc::CPU_ISSET(*i, &all) });
+    ours.take(2).for_each(|i| unsafe { libc::CPU_SET(i, &mut few) });
+    unsafe { libc::sched_setaffinity(0, SIZE, &few) };
+    let begun = begin();
+    // The new ones have it from this one.
+    for task in std::fs::read_dir("/proc/self/task").into_iter().flatten().flatten() {
+        if let Some(id) = task.file_name().to_str().and_then(|n| n.parse().ok()) {
+            unsafe { libc::sched_setaffinity(id, SIZE, &all) };
+        }
+    }
+    unsafe { libc::sched_setaffinity(0, SIZE, &all) };
+    begun
+}
+
 /// Reads on a thread of its own until nobody listens any more.
 pub fn read(tell: impl Fn(Look) -> bool + Send + 'static) -> mpsc::Sender<bool> {
     let (to, looked_at) = mpsc::channel();
