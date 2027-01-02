@@ -34,7 +34,7 @@ one that does less: it shows what your projects run, with live logs, and starts,
 | Other computers over SSH | built in, with your SSH settings; not from Windows | built in, off at first, needs an ed25519 key |
 | License | Apache-2.0 | Apache-2.0 |
 
-Berth 0.5.0 and Podman Desktop 1.31.0, as of 2027-01-01. Berth is young, and will change.
+Berth 0.6.0 and Podman Desktop 1.31.0, as of 2027-01-01. Berth is young, and will change.
 
 ## Install it
 
@@ -60,7 +60,8 @@ containers of the Podman machine that is running. It was tried on GitHub's Macs 
 
 **Windows 10 (1809) and later** (x86-64): take the `-setup.exe` from the releases. It is not signed, so Windows blocks the
 first start: choose "More info", then "Run anyway". Berth shows the containers of the Podman machine that is running. It
-can not reach other computers from Windows yet, and was tried on GitHub's Windows only, so please tell what goes wrong on yours.
+can not reach other computers from Windows yet. Berth is new there, so please
+[open an issue](https://github.com/Pattinam/Berth/issues) when something goes wrong.
 
 ## Use it
 
