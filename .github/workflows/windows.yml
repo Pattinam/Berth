@@ -46,3 +46,48 @@ jobs:
         with:
           name: Berth for Windows
           path: target/package/*-setup.exe
+
+  # With a Podman machine, which needs more of GitHub's computer than it always gives: so it holds nobody up.
+  podman:
+    needs: installer
+    runs-on: windows-2025
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Berth for Windows
+      - name: A Podman machine
+        run: |
+          wsl --status
+          choco install podman-cli -y --no-progress
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + $env:PATH
+          Get-Command podman
+          podman machine init
+          podman machine start
+          podman machine inspect --format '{{.Resources.CPUs}} {{.ConnectionInfo.PodmanPipe.Path}}'
+          $say = 'i=0; while :; do i=$((i+1)); echo line $i; sleep 1; done'
+          foreach ($one in 'web', 'queue', 'store') {
+            podman run -d --name "orchard-$one" --label com.docker.compose.project=orchard --label "com.docker.compose.service=$one" docker.io/library/alpine sh -c $say
+          }
+          "PATH=$env:PATH" >> $env:GITHUB_ENV
+      - name: Berth shows its containers
+        run: |
+          Start-Process (Get-Item *-setup.exe) -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NORESTART'
+          $berth = Start-Process "$env:LOCALAPPDATA\Programs\Berth\berth.exe" -PassThru -RedirectStandardError said.txt
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $all = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $picture = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+          $picture.Save("$PWD\podman.png")
+          Get-Content said.txt
+          if ($berth.HasExited) { throw 'Berth has ended by itself' }
+          "$($berth.Threads.Count) threads, $([int]($berth.WorkingSet64 / 1MB)) MB"
+          Stop-Process $berth
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Picture with Podman
+          path: podman.png
+          if-no-files-found: ignore

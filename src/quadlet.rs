@@ -604,6 +604,7 @@ pub mod tests {
     }
 
     /// What goes through SSH is read by the login shell first, whichever that is.
+    #[cfg(unix)]
     #[test]
     fn scripts_reach_the_other_side_as_they_are() {
         for (shell, plain) in

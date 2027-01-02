@@ -34,12 +34,12 @@ pub const FONTS: [&[u8]; 7] = [
     include_bytes!("../assets/fonts/Archivo-Medium.ttf"),
     include_bytes!("../assets/fonts/Archivo-SemiBold.ttf"),
     include_bytes!("../assets/fonts/Archivo-Bold.ttf"),
-    include_bytes!("../assets/fonts/ArchivoWide-Bold.ttf"),
+    include_bytes!("../assets/fonts/ArchivoSign-Bold.ttf"),
     include_bytes!("../assets/fonts/ArchivoClose-Bold.ttf"),
     include_bytes!("../assets/fonts/CommitMono_400_Regular.otf"),
 ];
 pub const TEXT: &str = "Archivo";
-pub const WIDE: &str = "Archivo Wide";
+pub const WIDE: &str = "Archivo Sign";
 pub const CLOSE: &str = "Archivo Close";
 pub const MONO: &str = "CommitMono";
 

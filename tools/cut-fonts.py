@@ -4,7 +4,8 @@
     python3 tools/cut-fonts.py design/fonts/archivo.woff2 assets/fonts
 
 GPUI on Linux takes one file for each weight. The widths of the name and of the big figures become families of
-their own, `Archivo Wide` and `Archivo Close`, for GPUI cannot ask for a width. The letters are not changed.
+their own, `Archivo Sign` and `Archivo Close`, for GPUI cannot ask for a width. Neither may be called by a word such as
+Wide: Windows takes that for a width of Archivo, and finds no family of the name. The letters are not changed.
 It needs fontTools and brotli (Debian and Ubuntu: python3-fonttools python3-brotli).
 """
 
@@ -20,7 +21,7 @@ CUTS = [
     ("Archivo", "Medium", 540, 100, 500),
     ("Archivo", "SemiBold", 620, 100, 600),
     ("Archivo", "Bold", 700, 100, 700),
-    ("Archivo Wide", "Bold", 760, 112, 700),
+    ("Archivo Sign", "Bold", 760, 112, 700),
     ("Archivo Close", "Bold", 680, 92, 700),
 ]
 
